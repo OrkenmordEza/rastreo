@@ -591,6 +591,41 @@
     });
   }
 
+  // ---------- Ruta completa en Google Maps ----------
+  // Ordena los clientes de la ruta por cercanía y los parte en tramos de 10 paradas
+  // (Google Maps solo acepta 9 paradas intermedias + destino por enlace)
+  function tramosDeRuta(r) {
+    var pend = r.items.slice(), orden = [], actual = null;
+    while (pend.length > 0) {
+      var mejor = 0;
+      if (actual) {
+        var menor = Infinity;
+        pend.forEach(function (it, i) {
+          var d = actual.distanceTo(it.latlng);
+          if (d < menor) { menor = d; mejor = i; }
+        });
+      }
+      var el = pend.splice(mejor, 1)[0];
+      orden.push(el);
+      actual = el.latlng;
+    }
+    var tramos = [];
+    for (var i = 0; i < orden.length; i += 10) { tramos.push(orden.slice(i, i + 10)); }
+    return tramos;
+  }
+
+  function urlTramo(tramos, k) {
+    var pts = tramos[k].map(function (it) { return it.latlng.lat + "," + it.latlng.lng; });
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" +
+      encodeURIComponent(pts[pts.length - 1]);
+    if (pts.length > 1) { url += "&waypoints=" + encodeURIComponent(pts.slice(0, -1).join("|")); }
+    if (k > 0) {
+      var prev = tramos[k - 1][tramos[k - 1].length - 1].latlng;
+      url += "&origin=" + encodeURIComponent(prev.lat + "," + prev.lng);
+    }
+    return url;
+  }
+
   // ---------- Lista de rutas desplegable (barra lateral) ----------
   function bloqueRuta(r) {
     var bloque = document.createElement("div");
@@ -644,7 +679,7 @@
       var acciones = document.createElement("div");
       acciones.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px 6px 40px;";
       var bAbrir = document.createElement("button");
-      bAbrir.textContent = "🗺 Ver ruta";
+      bAbrir.textContent = r.parte ? "🧭 Siguiente tramo" : "🧭 Ruta completa";
       var bCopiar = document.createElement("button");
       bCopiar.textContent = "📋 Copiar enlace";
       var bCSV = document.createElement("button");
@@ -653,10 +688,12 @@
         b.style.cssText = "flex:1 1 45%;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
       });
       bAbrir.onclick = function () {
-        var w = window.open("about:blank", "_blank");
-        crearEnlaceRuta(r).then(function (url) {
-          if (w) { w.location.href = url; } else { window.location.href = url; }
-        });
+        var tramos = tramosDeRuta(r);
+        var k = r.parte || 0;
+        window.open(urlTramo(tramos, k), "_blank");
+        r.parte = (k + 1 < tramos.length) ? k + 1 : 0;
+        if (r.parte) { bAbrir.textContent = "🧭 Siguiente tramo (" + (r.parte + 1) + "/" + tramos.length + ")"; }
+        else { bAbrir.textContent = "🧭 Ruta completa"; }
       };
       bCopiar.onclick = function () {
         crearEnlaceRuta(r).then(function (url) {
