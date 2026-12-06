@@ -28,6 +28,10 @@
   .cant { color: #888; font-size: 13px; margin-left: 4px; }
   .fila input { margin: 0; width: 17px; height: 17px; flex: none; }
   .pinmini { flex: none; display: inline-block; }
+  .flecha { width: 14px; color: #5f6368; font-size: 12px; flex: none; text-align: center; }
+  .cliente { padding: 5px 6px 5px 40px; gap: 8px; }
+  .cliente .nom { font-size: 13px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .minipto { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 
   #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
            background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
@@ -91,7 +95,6 @@
   var clienteMarcador = null;
   var rutaLinea = null;
 
-  // Barra lateral: se oculta en pantallas pequeñas al inicio
   if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
   document.getElementById("btnLateral").onclick = function () {
     lateral.classList.toggle("oculto");
@@ -273,7 +276,8 @@
     return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
   }
 
-  function camposDe(pm, nombre, ruta) {
+  // Todos los datos del cliente como pares [etiqueta, valor], sin vacíos
+  function camposCrudos(pm) {
     var campos = [];
     var datos = pm.getElementsByTagName("Data");
     for (var i = 0; i < datos.length; i++) {
@@ -302,7 +306,6 @@
       var k = limpiar(c[0]);
       var v = limpiar(c[1]);
       if (!v || /^[-\s]+$/.test(v)) { return; }
-      if (v === nombre || v === ruta) { return; }
       limpios.push([k, v]);
     });
     return limpios;
@@ -357,12 +360,19 @@
     m.bindPopup(armarPopup(nombre, ruta, color, campos), { maxWidth: 280, minWidth: 200 });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
+    return m;
   }
 
-  // ---------- Lista de rutas (barra lateral) ----------
-  function filaRuta(r) {
+  // ---------- Lista de rutas desplegable (barra lateral) ----------
+  function bloqueRuta(r) {
+    var bloque = document.createElement("div");
+
     var fila = document.createElement("div");
     fila.className = "fila";
+
+    var flecha = document.createElement("span");
+    flecha.className = "flecha";
+    flecha.textContent = r.abierta ? "▾" : "▸";
 
     var caja = document.createElement("input");
     caja.type = "checkbox";
@@ -386,17 +396,45 @@
     cant.className = "cant";
     cant.textContent = "(" + r.n + ")";
 
+    fila.appendChild(flecha);
     fila.appendChild(caja);
     fila.appendChild(pin);
     fila.appendChild(nom);
     fila.appendChild(cant);
 
     fila.onclick = function () {
-      if (!r.visible) { r.visible = true; caja.checked = true; mapa.addLayer(r.grupo); }
-      mapa.fitBounds(r.puntos, { padding: [50, 50], maxZoom: 16 });
-      if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+      r.abierta = !r.abierta;
+      if (r.abierta) {
+        if (!r.visible) { r.visible = true; mapa.addLayer(r.grupo); }
+        mapa.fitBounds(r.puntos, { padding: [50, 50], maxZoom: 16 });
+      }
+      dibujarRutas();
     };
-    return fila;
+    bloque.appendChild(fila);
+
+    if (r.abierta) {
+      r.items.forEach(function (it) {
+        var cf = document.createElement("div");
+        cf.className = "fila cliente";
+        var punto = document.createElement("span");
+        punto.className = "minipto";
+        punto.style.background = r.color;
+        var n = document.createElement("span");
+        n.className = "nom";
+        n.textContent = it.nombre;
+        n.title = it.nombre;
+        cf.appendChild(punto);
+        cf.appendChild(n);
+        cf.onclick = function () {
+          mapa.setView(it.latlng, Math.max(mapa.getZoom(), 16));
+          it.marcador.openPopup();
+          ponerCliente(it.latlng, it.nombre);
+          if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+        };
+        bloque.appendChild(cf);
+      });
+    }
+    return bloque;
   }
 
   function dibujarRutas() {
@@ -411,25 +449,25 @@
     todas.className = "fila";
     var cajaTodas = document.createElement("input");
     cajaTodas.type = "checkbox";
-    cajaTodas.checked = true;
+    cajaTodas.checked = rutasInfo.every(function (r) { return r.visible; });
     var txt = document.createElement("span");
     txt.className = "nom";
     txt.style.fontWeight = "normal";
     txt.textContent = "Todas las rutas";
     todas.appendChild(cajaTodas);
     todas.appendChild(txt);
+    cajaTodas.onclick = function (e) { e.stopPropagation(); };
     cajaTodas.onchange = function () {
       rutasInfo.forEach(function (r) {
         r.visible = cajaTodas.checked;
         if (r.visible) { mapa.addLayer(r.grupo); } else { mapa.removeLayer(r.grupo); }
       });
       dibujarRutas();
-      cajaTodas.checked = rutasInfo.every(function (r) { return r.visible; });
     };
-    todas.onclick = function (e) { if (e.target !== cajaTodas) { cajaTodas.click(); } };
+    todas.onclick = function () { cajaTodas.click(); };
     cont.appendChild(todas);
 
-    rutasInfo.forEach(function (r) { cont.appendChild(filaRuta(r)); });
+    rutasInfo.forEach(function (r) { cont.appendChild(bloqueRuta(r)); });
   }
 
   function cargarKML(texto) {
@@ -460,10 +498,24 @@
       var lat = parseFloat(partes[1]);
       if (isNaN(lat) || isNaN(lng)) { continue; }
 
-      var padre = pm.parentNode;
-      while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
-      var ruta = padre ? hijoTexto(padre, "name") : "Sin ruta";
-      if (!ruta) { ruta = "Sin ruta"; }
+      var nombre = hijoTexto(pm, "name") || "(sin nombre)";
+      var crudos = camposCrudos(pm);
+
+      // La ruta sale del dato RUTA de cada cliente (como "Estilo de RUTA" en My Maps)
+      var ruta = "";
+      crudos.forEach(function (c) {
+        if (!ruta && c[0].toUpperCase() === "RUTA") { ruta = c[1]; }
+      });
+      if (!ruta) {
+        var padre = pm.parentNode;
+        while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
+        ruta = padre ? hijoTexto(padre, "name") : "";
+      }
+      if (!ruta || ruta === ".") { ruta = "Sin ruta"; }
+
+      var campos = crudos.filter(function (c) {
+        return c[0].toUpperCase() !== "RUTA" && c[1] !== nombre && c[1] !== ruta;
+      });
 
       var colorPin = colorDeEstilo(pm);
       if (!grupos[ruta]) {
@@ -471,17 +523,19 @@
           grupo: L.layerGroup().addTo(mapa),
           color: colorPin || paleta[nombresRutas.length % paleta.length],
           n: 0,
-          puntos: []
+          puntos: [],
+          items: []
         };
         nombresRutas.push(ruta);
         capasClientes.push(grupos[ruta].grupo);
       }
 
-      var color = colorPin || grupos[ruta].color;
-      var nombre = hijoTexto(pm, "name") || "(sin nombre)";
-      crearMarcadorCliente(lat, lng, color, nombre, ruta, camposDe(pm, nombre, ruta), grupos[ruta].grupo);
-      grupos[ruta].n++;
-      grupos[ruta].puntos.push([lat, lng]);
+      var g = grupos[ruta];
+      var color = colorPin || g.color;
+      var marcador = crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, g.grupo);
+      g.n++;
+      g.puntos.push([lat, lng]);
+      g.items.push({ nombre: nombre, latlng: L.latLng(lat, lng), marcador: marcador });
       todos.push([lat, lng]);
       total++;
     }
@@ -492,9 +546,14 @@
       return;
     }
 
+    nombresRutas.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
     nombresRutas.forEach(function (r) {
       var g = grupos[r];
-      rutasInfo.push({ nombre: r, color: g.color, n: g.n, grupo: g.grupo, puntos: g.puntos, visible: true });
+      g.items.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, "es"); });
+      rutasInfo.push({
+        nombre: r, color: g.color, n: g.n, grupo: g.grupo,
+        puntos: g.puntos, items: g.items, visible: true, abierta: false
+      });
     });
     dibujarRutas();
 
