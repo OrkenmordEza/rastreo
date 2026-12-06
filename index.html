@@ -851,9 +851,20 @@
     var lector = new FileReader();
     lector.onload = function () {
       if (cargarTexto(lector.result)) {
-        try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {
-          resultado.textContent += " (No se pudo guardar en este navegador.)";
-        }
+        try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {}
+        var aviso = resultado.textContent;
+        resultado.textContent = aviso + " Guardando para todos los dispositivos...";
+        fetch(BASE + "/clientes.json", {
+          method: "PUT",
+          body: JSON.stringify({ texto: lector.result, hora: Date.now() })
+        }).then(function (r) {
+          if (!r.ok) { throw new Error("no guardó"); }
+          resultado.style.color = "#188038";
+          resultado.textContent = aviso + " ✅ Guardado: ya se verán en todos los dispositivos.";
+        }).catch(function () {
+          resultado.style.color = "#d93025";
+          resultado.textContent = aviso + " ⚠️ No se pudo guardar para los demás dispositivos.";
+        });
       }
     };
     lector.readAsText(archivo);
@@ -941,9 +952,30 @@
     if (guardado && cargarTexto(guardado)) { primeraVez = false; }
   } catch (e) {}
 
+  // Traer los clientes guardados en la base de datos (los mismos para todos los dispositivos)
+  var horaClientes = 0;
+  function traerClientes() {
+    fetch(BASE + "/clientes.json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.texto || d.hora === horaClientes) { return; }
+        horaClientes = d.hora;
+        if (cargarTexto(d.texto)) {
+          primeraVez = false;
+          try { localStorage.setItem("kmlClientes", d.texto); } catch (e) {}
+        }
+      })
+      .catch(function () {});
+  }
+  traerClientes();
+
+  document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
   document.getElementById("btnOlvidar").onclick = function () {
+    if (!confirm("¿Borrar los clientes guardados en TODOS los dispositivos?")) { return; }
     try { localStorage.removeItem("kmlClientes"); } catch (e) {}
-    location.reload();
+    fetch(BASE + "/clientes.json", { method: "DELETE" })
+      .then(function () { location.reload(); })
+      .catch(function () { location.reload(); });
   };
 
   actualizar();
