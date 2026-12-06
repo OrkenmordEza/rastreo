@@ -68,6 +68,7 @@
     <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
     <select id="selAux"></select>
     <button id="btnCalc">Calcular minutos</button>
+    <button id="btnGoogle" style="background:#188038;">🧭 Ver en Google Maps (con tráfico)</button>
     <div id="resultado"></div>
   </div>
 
@@ -292,6 +293,17 @@
       });
   };
 
+  // ---------- Abrir en Google Maps (tráfico real) desde el auxiliar elegido hasta el cliente ----------
+  document.getElementById("btnGoogle").onclick = function () {
+    if (!clientePunto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Primero marca al cliente en el mapa.";
+      return;
+    }
+    var p = posiciones[selAux.value];
+    window.open(urlNavegar(clientePunto.lat, clientePunto.lng, p ? p.pos : null), "_blank");
+  };
+
   // ---------- Clientes desde un archivo CSV o KML (se lee en tu equipo, no se sube) ----------
   var paleta = ["#9c27b0", "#00acc1", "#1a237e", "#f9a825", "#673ab7", "#2e7d32",
                 "#827717", "#689f38", "#6d4c41", "#e91e63", "#455a64", "#ff7043"];
@@ -480,7 +492,13 @@
     return registros;
   }
 
-  function armarPopup(nombre, ruta, color, campos) {
+  function urlNavegar(lat, lng, origen) {
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + lat + "," + lng;
+    if (origen) { url += "&origin=" + origen[0] + "," + origen[1]; }
+    return url;
+  }
+
+  function armarPopup(nombre, ruta, color, campos, lat, lng) {
     var div = document.createElement("div");
 
     var t = document.createElement("div");
@@ -507,6 +525,12 @@
       v.textContent = c[1];
       div.appendChild(v);
     });
+
+    var nav = document.createElement("button");
+    nav.textContent = "🧭 Navegar en Google Maps";
+    nav.style.cssText = "width:100%;margin-top:6px;padding:9px;font-size:14px;border:none;border-radius:8px;background:#1a73e8;color:white;cursor:pointer;";
+    nav.onclick = function () { window.open(urlNavegar(lat, lng), "_blank"); };
+    div.appendChild(nav);
     return div;
   }
 
@@ -526,7 +550,7 @@
 
   function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo) {
     var m = L.marker([lat, lng], { icon: iconoPin(color) });
-    m.bindPopup(armarPopup(nombre, ruta, color, campos), { maxWidth: 280, minWidth: 200 });
+    m.bindPopup(armarPopup(nombre, ruta, color, campos, lat, lng), { maxWidth: 280, minWidth: 200 });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
     return m;
