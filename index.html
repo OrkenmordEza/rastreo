@@ -61,7 +61,9 @@
   <div id="panel">
     <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (KML)</label>
     <input type="file" id="archivoKML" style="display:none">
-    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), elige un auxiliar y pulsa Calcular.</div>
+    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Luego elige un auxiliar y pulsa Calcular.</div>
+    <input id="txtDireccion" placeholder="Dirección del cliente" style="width:100%;font-size:16px;padding:8px;margin-top:8px;box-sizing:border-box;">
+    <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
     <select id="selAux"></select>
     <button id="btnCalc">Calcular minutos</button>
     <div id="resultado"></div>
@@ -192,6 +194,50 @@
   }
 
   mapa.on("click", function (e) { ponerCliente(e.latlng, ""); });
+
+  // ---------- Buscar una dirección escrita ----------
+  function buscarDireccion() {
+    var texto = document.getElementById("txtDireccion").value.trim();
+    if (!texto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Escribe una dirección primero.";
+      return;
+    }
+    resultado.style.color = "#555";
+    resultado.textContent = "Buscando...";
+
+    var base = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pe&q=" +
+      encodeURIComponent(texto + ", Lima");
+    var caja = "&viewbox=-77.20,-11.75,-76.75,-12.50&bounded=1";
+
+    fetch(base + caja)
+      .then(function (r) { return r.json(); })
+      .then(function (lista) {
+        if (lista && lista.length > 0) { return lista; }
+        return fetch(base).then(function (r) { return r.json(); });
+      })
+      .then(function (lista) {
+        if (!lista || lista.length === 0) {
+          resultado.style.color = "#d93025";
+          resultado.textContent = "No encontré esa dirección. Prueba con menos datos (calle y distrito) o marca el punto en el mapa.";
+          return;
+        }
+        var punto = L.latLng(parseFloat(lista[0].lat), parseFloat(lista[0].lon));
+        mapa.setView(punto, 17);
+        ponerCliente(punto, texto);
+        resultado.style.color = "#188038";
+        resultado.textContent = "Dirección ubicada. Si el punto no es exacto, haz clic en el lugar correcto del mapa.";
+      })
+      .catch(function () {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No se pudo buscar. Revisa tu internet e intenta de nuevo.";
+      });
+  }
+
+  document.getElementById("btnBuscar").onclick = buscarDireccion;
+  document.getElementById("txtDireccion").onkeydown = function (e) {
+    if (e.key === "Enter") { buscarDireccion(); }
+  };
 
   // ---------- Calcular minutos con OSRM ----------
   document.getElementById("btnCalc").onclick = function () {
