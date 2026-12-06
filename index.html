@@ -55,11 +55,12 @@
     <h3>AUXILIARES</h3>
     <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
     <h3>RUTAS</h3>
-    <div id="listaRutas"><div class="vacio">Carga tu archivo KML para ver las rutas.</div></div>
+    <div style="padding:0 6px 4px 6px;"><a href="https://www.google.com/maps/d/" target="_blank" style="font-size:12px;color:#1a73e8;">Abrir Google My Maps ↗</a></div>
+    <div id="listaRutas"><div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div></div>
   </div>
 
   <div id="panel">
-    <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (KML)</label>
+    <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (CSV o KML)</label>
     <input type="file" id="archivoKML" style="display:none">
     <button id="btnOlvidar" style="background:#fff;color:#5f6368;border:1px solid #bbb;font-size:13px;padding:5px;">Olvidar clientes guardados</button>
     <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Luego elige un auxiliar y pulsa Calcular.</div>
@@ -291,11 +292,20 @@
       });
   };
 
-  // ---------- Clientes desde un archivo KML (se lee en tu equipo, no se sube) ----------
+  // ---------- Clientes desde un archivo CSV o KML (se lee en tu equipo, no se sube) ----------
   var paleta = ["#9c27b0", "#00acc1", "#1a237e", "#f9a825", "#673ab7", "#2e7d32",
                 "#827717", "#689f38", "#6d4c41", "#e91e63", "#455a64", "#ff7043"];
+  // Colores parecidos a los de tu My Maps, según el número de ruta (para archivos CSV)
+  var COLORES_RUTA = { 1: "#9c27b0", 2: "#673ab7", 3: "#1a237e", 4: "#558b2f", 5: "#0b8043", 6: "#827717",
+                       7: "#f9a825", 8: "#0097a7", 9: "#4e342e", 10: "#ffea00", 11: "#7e57c2", 12: "#e91e63" };
   var capasClientes = [];
   var rutasInfo = [];
+
+  function colorRuta(ruta, indice) {
+    var m = String(ruta).match(/(\d+)/);
+    if (m && COLORES_RUTA[parseInt(m[1], 10)]) { return COLORES_RUTA[parseInt(m[1], 10)]; }
+    return paleta[indice % paleta.length];
+  }
 
   function limpiar(s) {
     return String(s || "").replace(/\s+/g, " ").trim();
@@ -323,7 +333,7 @@
     return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
   }
 
-  // Todos los datos del cliente como pares [etiqueta, valor], sin vacíos
+  // Datos de un cliente en KML como pares [etiqueta, valor], sin vacíos
   function camposCrudos(pm) {
     var campos = [];
     var datos = pm.getElementsByTagName("Data");
@@ -356,6 +366,118 @@
       limpios.push([k, v]);
     });
     return limpios;
+  }
+
+  // ----- Lector de CSV (acepta comillas, comas dentro de comillas y separador ; o ,) -----
+  function parseCSV(texto) {
+    var primera = texto.split(/\r?\n/)[0] || "";
+    var delim = (primera.split(";").length > primera.split(",").length) ? ";" : ",";
+    var filas = [], fila = [], campo = "", comillas = false;
+    for (var i = 0; i < texto.length; i++) {
+      var c = texto.charAt(i);
+      if (comillas) {
+        if (c === '"') {
+          if (texto.charAt(i + 1) === '"') { campo += '"'; i++; } else { comillas = false; }
+        } else { campo += c; }
+      } else if (c === '"') {
+        comillas = true;
+      } else if (c === delim) {
+        fila.push(campo); campo = "";
+      } else if (c === "\n" || c === "\r") {
+        if (c === "\r" && texto.charAt(i + 1) === "\n") { i++; }
+        fila.push(campo); campo = "";
+        if (fila.length > 1 || fila[0] !== "") { filas.push(fila); }
+        fila = [];
+      } else { campo += c; }
+    }
+    fila.push(campo);
+    if (fila.length > 1 || fila[0] !== "") { filas.push(fila); }
+    return filas;
+  }
+
+  function normalizar(s) {
+    return limpiar(s).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  // Convierte un CSV en una lista de clientes
+  function registrosDeCSV(texto) {
+    var filas = parseCSV(texto);
+    if (filas.length < 2) { return []; }
+    var titulos = filas[0].map(function (h) { return limpiar(h); });
+    var cab = titulos.map(normalizar);
+    var iNom = cab.indexOf("CLIENTE");
+    var iLat = cab.indexOf("LATITUD");
+    var iLng = cab.indexOf("LONGITUD");
+    var iRuta = cab.indexOf("RUTA");
+    if (iLat < 0 || iLng < 0) { return []; }
+
+    var registros = [];
+    for (var r = 1; r < filas.length; r++) {
+      var f = filas[r];
+      var lat = parseFloat(String(f[iLat] || "").replace(",", "."));
+      var lng = parseFloat(String(f[iLng] || "").replace(",", "."));
+      if (isNaN(lat) || isNaN(lng)) { continue; }
+
+      var raw = {};
+      var campos = [];
+      cab.forEach(function (h, j) {
+        var v = limpiar(f[j]);
+        raw[h] = v;
+        if (j === iNom || j === iLat || j === iLng || j === iRuta) { return; }
+        if (!v || /^[-\s]+$/.test(v)) { return; }
+        if (h === "VH" && v === "0") { return; }
+        campos.push([titulos[j], v]);
+      });
+      registros.push({
+        nombre: iNom >= 0 && limpiar(f[iNom]) ? limpiar(f[iNom]) : "(sin nombre)",
+        lat: lat, lng: lng,
+        ruta: iRuta >= 0 ? limpiar(f[iRuta]) : "",
+        campos: campos, raw: raw, color: null
+      });
+    }
+    return registros;
+  }
+
+  // Convierte un KML en una lista de clientes
+  function registrosDeKML(xml) {
+    var registros = [];
+    var placemarks = xml.getElementsByTagName("Placemark");
+    for (var i = 0; i < placemarks.length; i++) {
+      var pm = placemarks[i];
+      if (pm.getElementsByTagName("Point").length === 0) { continue; }
+      var coordEl = pm.getElementsByTagName("coordinates")[0];
+      if (!coordEl) { continue; }
+      var partes = coordEl.textContent.trim().split(",");
+      var lng = parseFloat(partes[0]);
+      var lat = parseFloat(partes[1]);
+      if (isNaN(lat) || isNaN(lng)) { continue; }
+
+      var nombre = hijoTexto(pm, "name") || "(sin nombre)";
+      var crudos = camposCrudos(pm);
+
+      var ruta = "";
+      crudos.forEach(function (c) {
+        if (!ruta && c[0].toUpperCase() === "RUTA") { ruta = c[1]; }
+      });
+      if (!ruta) {
+        var padre = pm.parentNode;
+        while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
+        ruta = padre ? hijoTexto(padre, "name") : "";
+      }
+
+      var raw = {};
+      crudos.forEach(function (c) { raw[normalizar(c[0])] = c[1]; });
+      var campos = crudos.filter(function (c) {
+        var k = normalizar(c[0]);
+        return k !== "RUTA" && k !== "LATITUD" && k !== "LONGITUD" &&
+               c[1] !== nombre && c[1] !== ruta && !(k === "VH" && c[1] === "0");
+      });
+      registros.push({
+        nombre: nombre, lat: lat, lng: lng, ruta: ruta,
+        campos: campos, raw: raw, color: colorDeEstilo(pm)
+      });
+    }
+    return registros;
   }
 
   function armarPopup(nombre, ruta, color, campos) {
@@ -408,6 +530,32 @@
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
     return m;
+  }
+
+  // ---------- Descargar el CSV de una ruta (mismas columnas que tu archivo) ----------
+  function descargarCSVRuta(r) {
+    var encabezado = ["CLIENTE", "DIRECCION", "LATITUD", "LONGITUD", "RUTA", "VH", "CONTACTO"];
+    function celda(v) {
+      v = String(v === null || v === undefined ? "" : v);
+      return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    var lineas = [encabezado.join(",")];
+    r.items.forEach(function (it) {
+      var rw = it.raw || {};
+      lineas.push([it.nombre, rw["DIRECCION"] || "", it.latlng.lat, it.latlng.lng,
+                   r.nombre, rw["VH"] || "", rw["CONTACTO"] || ""].map(celda).join(","));
+    });
+    var d = new Date();
+    var fecha = ("0" + d.getDate()).slice(-2) + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + d.getFullYear();
+    var nombreArchivo = r.nombre.replace(/[^A-Za-z0-9]+/g, "_") + "_" + fecha + ".csv";
+    var blob = new Blob(["\uFEFF" + lineas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
   }
 
   // ---------- Enlace a la página de la ruta (los datos viajan dentro del enlace) ----------
@@ -494,13 +642,15 @@
 
     if (r.abierta) {
       var acciones = document.createElement("div");
-      acciones.style.cssText = "display:flex;gap:6px;padding:4px 6px 6px 40px;";
+      acciones.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px 6px 40px;";
       var bAbrir = document.createElement("button");
       bAbrir.textContent = "🗺 Ver ruta";
       var bCopiar = document.createElement("button");
       bCopiar.textContent = "📋 Copiar enlace";
-      [bAbrir, bCopiar].forEach(function (b) {
-        b.style.cssText = "flex:1;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
+      var bCSV = document.createElement("button");
+      bCSV.textContent = "⬇ CSV (My Maps)";
+      [bAbrir, bCopiar, bCSV].forEach(function (b) {
+        b.style.cssText = "flex:1 1 45%;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
       });
       bAbrir.onclick = function () {
         var w = window.open("about:blank", "_blank");
@@ -520,8 +670,10 @@
           }
         });
       };
+      bCSV.onclick = function () { descargarCSVRuta(r); };
       acciones.appendChild(bAbrir);
       acciones.appendChild(bCopiar);
+      acciones.appendChild(bCSV);
       bloque.appendChild(acciones);
 
       r.items.forEach(function (it) {
@@ -552,7 +704,7 @@
     var cont = document.getElementById("listaRutas");
     cont.innerHTML = "";
     if (rutasInfo.length === 0) {
-      cont.innerHTML = '<div class="vacio">Carga tu archivo KML para ver las rutas.</div>';
+      cont.innerHTML = '<div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div>';
       return;
     }
 
@@ -581,14 +733,8 @@
     rutasInfo.forEach(function (r) { cont.appendChild(bloqueRuta(r)); });
   }
 
-  function cargarKML(texto) {
-    var xml = new DOMParser().parseFromString(texto, "text/xml");
-    if (xml.getElementsByTagName("parsererror").length > 0) {
-      resultado.style.color = "#d93025";
-      resultado.textContent = "No pude leer ese archivo. Debe ser un KML (no KMZ).";
-      return;
-    }
-
+  // Dibuja en el mapa los clientes ya leídos (de CSV o KML)
+  function mostrarClientes(registros) {
     capasClientes.forEach(function (g) { mapa.removeLayer(g); });
     capasClientes = [];
     rutasInfo = [];
@@ -596,43 +742,14 @@
     var grupos = {};
     var nombresRutas = [];
     var todos = [];
-    var total = 0;
-    var placemarks = xml.getElementsByTagName("Placemark");
 
-    for (var i = 0; i < placemarks.length; i++) {
-      var pm = placemarks[i];
-      if (pm.getElementsByTagName("Point").length === 0) { continue; }
-      var coordEl = pm.getElementsByTagName("coordinates")[0];
-      if (!coordEl) { continue; }
-      var partes = coordEl.textContent.trim().split(",");
-      var lng = parseFloat(partes[0]);
-      var lat = parseFloat(partes[1]);
-      if (isNaN(lat) || isNaN(lng)) { continue; }
-
-      var nombre = hijoTexto(pm, "name") || "(sin nombre)";
-      var crudos = camposCrudos(pm);
-
-      // La ruta sale del dato RUTA de cada cliente (como "Estilo de RUTA" en My Maps)
-      var ruta = "";
-      crudos.forEach(function (c) {
-        if (!ruta && c[0].toUpperCase() === "RUTA") { ruta = c[1]; }
-      });
-      if (!ruta) {
-        var padre = pm.parentNode;
-        while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
-        ruta = padre ? hijoTexto(padre, "name") : "";
-      }
+    registros.forEach(function (rg) {
+      var ruta = rg.ruta;
       if (!ruta || ruta === ".") { ruta = "Sin ruta"; }
-
-      var campos = crudos.filter(function (c) {
-        return c[0].toUpperCase() !== "RUTA" && c[1] !== nombre && c[1] !== ruta;
-      });
-
-      var colorPin = colorDeEstilo(pm);
       if (!grupos[ruta]) {
         grupos[ruta] = {
           grupo: L.layerGroup().addTo(mapa),
-          color: colorPin || paleta[nombresRutas.length % paleta.length],
+          color: rg.color || colorRuta(ruta, nombresRutas.length),
           n: 0,
           puntos: [],
           items: []
@@ -640,22 +757,14 @@
         nombresRutas.push(ruta);
         capasClientes.push(grupos[ruta].grupo);
       }
-
       var g = grupos[ruta];
-      var color = colorPin || g.color;
-      var marcador = crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, g.grupo);
+      var color = rg.color || g.color;
+      var marcador = crearMarcadorCliente(rg.lat, rg.lng, color, rg.nombre, ruta, rg.campos, g.grupo);
       g.n++;
-      g.puntos.push([lat, lng]);
-      g.items.push({ nombre: nombre, latlng: L.latLng(lat, lng), marcador: marcador, campos: campos });
-      todos.push([lat, lng]);
-      total++;
-    }
-
-    if (total === 0) {
-      resultado.style.color = "#d93025";
-      resultado.textContent = "No encontré clientes (puntos) en ese archivo.";
-      return;
-    }
+      g.puntos.push([rg.lat, rg.lng]);
+      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: rg.campos, raw: rg.raw });
+      todos.push([rg.lat, rg.lng]);
+    });
 
     nombresRutas.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
     nombresRutas.forEach(function (r) {
@@ -671,7 +780,31 @@
     mapa.fitBounds(todos, { padding: [40, 40] });
 
     resultado.style.color = "#188038";
-    resultado.textContent = "Clientes cargados: " + total + " en " + nombresRutas.length + " rutas.";
+    resultado.textContent = "Clientes cargados: " + registros.length + " en " + nombresRutas.length + " rutas.";
+  }
+
+  // Lee un texto (CSV o KML) y lo muestra. Devuelve true si funcionó.
+  function cargarTexto(texto) {
+    var t = String(texto).replace(/^\uFEFF/, "").trim();
+    var registros = [];
+    if (t.charAt(0) === "<") {
+      var xml = new DOMParser().parseFromString(t, "text/xml");
+      if (xml.getElementsByTagName("parsererror").length > 0) {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No pude leer ese archivo KML (debe ser KML, no KMZ).";
+        return false;
+      }
+      registros = registrosDeKML(xml);
+    } else {
+      registros = registrosDeCSV(t);
+    }
+    if (registros.length === 0) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No encontré clientes. El CSV debe tener las columnas LATITUD y LONGITUD.";
+      return false;
+    }
+    mostrarClientes(registros);
+    return true;
   }
 
   document.getElementById("archivoKML").onchange = function () {
@@ -680,8 +813,7 @@
     if (!archivo) { return; }
     var lector = new FileReader();
     lector.onload = function () {
-      cargarKML(lector.result);
-      if (rutasInfo.length > 0) {
+      if (cargarTexto(lector.result)) {
         try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {
           resultado.textContent += " (No se pudo guardar en este navegador.)";
         }
@@ -769,7 +901,7 @@
   // ---------- Cargar los clientes guardados en este navegador ----------
   try {
     var guardado = localStorage.getItem("kmlClientes");
-    if (guardado) { cargarKML(guardado); primeraVez = false; }
+    if (guardado && cargarTexto(guardado)) { primeraVez = false; }
   } catch (e) {}
 
   document.getElementById("btnOlvidar").onclick = function () {
