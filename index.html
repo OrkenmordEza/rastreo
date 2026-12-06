@@ -410,6 +410,36 @@
     return m;
   }
 
+  // ---------- Enlace de Google Maps con las paradas de una ruta ----------
+  function enlaceGoogleMaps(r) {
+    var pendientes = r.items.slice();
+    var orden = [];
+    var actual = null;
+    var aux = posiciones[selAux.value];
+    if (aux) { actual = L.latLng(aux.pos[0], aux.pos[1]); }
+
+    while (pendientes.length > 0) {
+      var mejor = 0;
+      if (actual) {
+        var menor = Infinity;
+        pendientes.forEach(function (it, i) {
+          var d = actual.distanceTo(it.latlng);
+          if (d < menor) { menor = d; mejor = i; }
+        });
+      }
+      var elegido = pendientes.splice(mejor, 1)[0];
+      orden.push(elegido);
+      actual = elegido.latlng;
+    }
+
+    var puntos = orden.map(function (it) { return it.latlng.lat + "," + it.latlng.lng; });
+    var destino = puntos[puntos.length - 1];
+    var paradas = puntos.slice(0, -1).join("|");
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(destino);
+    if (paradas) { url += "&waypoints=" + encodeURIComponent(paradas); }
+    return url;
+  }
+
   // ---------- Lista de rutas desplegable (barra lateral) ----------
   function bloqueRuta(r) {
     var bloque = document.createElement("div");
@@ -460,6 +490,28 @@
     bloque.appendChild(fila);
 
     if (r.abierta) {
+      var acciones = document.createElement("div");
+      acciones.style.cssText = "display:flex;gap:6px;padding:4px 6px 6px 40px;";
+      var bAbrir = document.createElement("button");
+      bAbrir.textContent = "🧭 Google Maps";
+      var bCopiar = document.createElement("button");
+      bCopiar.textContent = "📋 Copiar enlace";
+      [bAbrir, bCopiar].forEach(function (b) {
+        b.style.cssText = "flex:1;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
+      });
+      bAbrir.onclick = function () { window.open(enlaceGoogleMaps(r), "_blank"); };
+      bCopiar.onclick = function () {
+        var url = enlaceGoogleMaps(r);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(function () { bCopiar.textContent = "✅ Copiado"; });
+        } else {
+          window.prompt("Copia este enlace:", url);
+        }
+      };
+      acciones.appendChild(bAbrir);
+      acciones.appendChild(bCopiar);
+      bloque.appendChild(acciones);
+
       r.items.forEach(function (it) {
         var cf = document.createElement("div");
         cf.className = "fila cliente";
