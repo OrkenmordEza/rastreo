@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enviar mi ubicación</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 420px; margin: 30px auto; padding: 0 16px; text-align: center; }
+  input, button { font-size: 20px; padding: 14px; width: 100%; box-sizing: border-box; margin-top: 12px; }
+  button { background: #1a73e8; color: white; border: none; border-radius: 8px; }
+  button.stop { background: #d93025; }
+  #estado { margin-top: 20px; font-size: 18px; }
+</style>
+</head>
+<body>
+  <h2>Enviar mi ubicación</h2>
+  <input id="nombre" placeholder="Escribe tu nombre">
+  <button id="boton">INICIAR</button>
+  <div id="estado">Listo para empezar.</div>
+
+<script>
+  // Dirección de tu base de datos (la libreta de Firebase)
+  var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
+
+  var vigilante = null;
+  var pantalla = null;
+  var nombreInput = document.getElementById("nombre");
+  var boton = document.getElementById("boton");
+  var estado = document.getElementById("estado");
+
+  // Si el enlace trae ?nombre=Juan, lo escribe solo
+  var params = new URLSearchParams(location.search);
+  if (params.get("nombre")) { nombreInput.value = params.get("nombre"); }
+
+  function enviar(pos) {
+    var nombre = nombreInput.value.trim();
+    var datos = {
+      nombre: nombre,
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      hora: Date.now()
+    };
+    fetch(BASE + "/auxiliares/" + encodeURIComponent(nombre) + ".json", {
+      method: "PUT",
+      body: JSON.stringify(datos)
+    }).then(function () {
+      estado.textContent = "✅ Enviando ubicación (" + new Date().toLocaleTimeString() + ")";
+    }).catch(function () {
+      estado.textContent = "⚠️ Sin internet, reintentando...";
+    });
+  }
+
+  function errorGPS(e) {
+    estado.textContent = "⚠️ No puedo obtener el GPS. Revisa que el permiso de ubicación esté activado.";
+  }
+
+  async function iniciar() {
+    if (!nombreInput.value.trim()) { estado.textContent = "Primero escribe tu nombre."; return; }
+    vigilante = navigator.geolocation.watchPosition(enviar, errorGPS,
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    try { pantalla = await navigator.wakeLock.request("screen"); } catch (e) {}
+    boton.textContent = "DETENER";
+    boton.className = "stop";
+    estado.textContent = "Buscando señal GPS...";
+  }
+
+  function detener() {
+    navigator.geolocation.clearWatch(vigilante);
+    vigilante = null;
+    if (pantalla) { pantalla.release(); pantalla = null; }
+    boton.textContent = "INICIAR";
+    boton.className = "";
+    estado.textContent = "Detenido.";
+  }
+
+  boton.onclick = function () { vigilante === null ? iniciar() : detener(); };
+</script>
+</body>
+</html>
