@@ -11,11 +11,24 @@
   #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; }
   #mapa { height: calc(100% - 44px); }
   .etiqueta { font-weight: bold; font-size: 13px; }
+  #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
+           background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+  #panel select, #panel button { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
+  #panel button { background: #1a73e8; color: white; border: none; border-radius: 6px; }
+  #ayuda { font-size: 13px; color: #555; }
+  #resultado { margin-top: 10px; font-size: 16px; font-weight: bold; color: #188038; }
 </style>
 </head>
 <body>
   <div id="barra">Cargando...</div>
   <div id="mapa"></div>
+
+  <div id="panel">
+    <div id="ayuda">1) Haz clic en el mapa para marcar al cliente.<br>2) Elige un auxiliar.<br>3) Pulsa Calcular.</div>
+    <select id="selAux"></select>
+    <button id="btnCalc">Calcular minutos</button>
+    <div id="resultado"></div>
+  </div>
 
 <script>
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
@@ -27,8 +40,16 @@
   }).addTo(mapa);
 
   var marcadores = {};
+  var posiciones = {};
   var primeraVez = true;
+  var listaActual = "";
   var barra = document.getElementById("barra");
+  var selAux = document.getElementById("selAux");
+  var resultado = document.getElementById("resultado");
+
+  var clientePunto = null;
+  var clienteMarcador = null;
+  var rutaLinea = null;
 
   function colorPorEdad(minutos) {
     if (minutos < 2) return "#188038";
@@ -36,6 +57,76 @@
     return "#80868b";
   }
 
+  // ---------- Marcar al cliente con un clic ----------
+  function ponerCliente(latlng) {
+    clientePunto = latlng;
+    if (clienteMarcador) {
+      clienteMarcador.setLatLng(latlng);
+    } else {
+      clienteMarcador = L.circleMarker(latlng, {
+        radius: 11, color: "white", weight: 3, fillColor: "#d93025", fillOpacity: 1
+      }).addTo(mapa);
+      clienteMarcador.bindTooltip("Cliente", {
+        permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
+      });
+    }
+    resultado.style.color = "#188038";
+    resultado.textContent = "Cliente marcado. Elige un auxiliar y pulsa Calcular.";
+  }
+
+  mapa.on("click", function (e) { ponerCliente(e.latlng); });
+
+  // ---------- Calcular minutos con OSRM ----------
+  document.getElementById("btnCalc").onclick = function () {
+    var nombre = selAux.value;
+    if (!clientePunto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Primero haz clic en el mapa para marcar al cliente.";
+      return;
+    }
+    if (!nombre || !posiciones[nombre]) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No hay ningún auxiliar seleccionado.";
+      return;
+    }
+    var p = posiciones[nombre];
+    resultado.style.color = "#555";
+    resultado.textContent = "Calculando...";
+
+    var url = "https://router.project-osrm.org/route/v1/driving/" +
+      p.pos[1] + "," + p.pos[0] + ";" +
+      clientePunto.lng + "," + clientePunto.lat +
+      "?overview=full&geometries=geojson";
+
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.routes || data.routes.length === 0) {
+          resultado.style.color = "#d93025";
+          resultado.textContent = "No encontré una ruta hacia ese punto. Prueba marcando sobre una calle.";
+          return;
+        }
+        var ruta = data.routes[0];
+        var minutos = Math.round(ruta.duration / 60);
+        var km = (ruta.distance / 1000).toFixed(1);
+        var texto = (minutos < 1) ? "menos de 1 minuto" : "unos " + minutos + " min";
+        resultado.style.color = "#188038";
+        resultado.textContent = nombre + " llega en " + texto + " (" + km + " km)";
+        if (p.minutos >= 10) {
+          resultado.textContent += " ⚠️ Su señal GPS es de hace " + Math.round(p.minutos) + " min.";
+        }
+
+        if (rutaLinea) { mapa.removeLayer(rutaLinea); }
+        var coords = ruta.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+        rutaLinea = L.polyline(coords, { color: "#1a73e8", weight: 5, opacity: 0.8 }).addTo(mapa);
+      })
+      .catch(function () {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No se pudo calcular. Revisa tu internet e intenta de nuevo.";
+      });
+  };
+
+  // ---------- Leer ubicaciones de los auxiliares ----------
   function actualizar() {
     fetch(BASE + "/auxiliares.json")
       .then(function (r) { return r.json(); })
@@ -43,6 +134,7 @@
         datos = datos || {};
         var nombres = Object.keys(datos);
         var puntos = [];
+        var validos = [];
 
         nombres.forEach(function (nombre) {
           var a = datos[nombre];
@@ -56,6 +148,8 @@
           }
           var pos = [a.lat, a.lng];
           puntos.push(pos);
+          validos.push(nombre);
+          posiciones[nombre] = { pos: pos, minutos: minutos };
 
           if (marcadores[nombre]) {
             marcadores[nombre].setLatLng(pos);
@@ -72,11 +166,27 @@
         });
 
         Object.keys(marcadores).forEach(function (nombre) {
-          if (!datos[nombre]) {
+          if (validos.indexOf(nombre) < 0) {
             mapa.removeLayer(marcadores[nombre]);
             delete marcadores[nombre];
+            delete posiciones[nombre];
           }
         });
+
+        // Actualizar la lista desplegable solo si cambió
+        var firma = validos.join("|");
+        if (firma !== listaActual) {
+          var elegido = selAux.value;
+          selAux.innerHTML = "";
+          validos.forEach(function (n) {
+            var op = document.createElement("option");
+            op.value = n;
+            op.textContent = n;
+            selAux.appendChild(op);
+          });
+          if (validos.indexOf(elegido) >= 0) { selAux.value = elegido; }
+          listaActual = firma;
+        }
 
         if (primeraVez && puntos.length > 0) {
           mapa.fitBounds(puntos, { padding: [60, 60], maxZoom: 15 });
