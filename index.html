@@ -18,6 +18,11 @@
   .btnArchivo { display: block; text-align: center; background: #5f6368; color: white; border-radius: 6px; cursor: pointer; }
   #ayuda { font-size: 13px; color: #555; }
   #resultado { margin-top: 10px; font-size: 16px; font-weight: bold; color: #188038; }
+  .pin { background: none; border: none; }
+  .ficha-titulo { font-weight: bold; font-size: 15px; margin-bottom: 6px; line-height: 1.25; }
+  .ficha-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
+  .ficha-etq { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.4px; }
+  .ficha-val { font-size: 14px; margin-bottom: 7px; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -61,7 +66,7 @@
     return "#80868b";
   }
 
-  // ---------- Marcar al cliente ----------
+  // ---------- Marcar al cliente (anillo rojo) ----------
   function ponerCliente(latlng, nombre) {
     clientePunto = latlng;
     clienteNombre = nombre || "";
@@ -71,11 +76,11 @@
       clienteMarcador.setTooltipContent(etiqueta);
     } else {
       clienteMarcador = L.circleMarker(latlng, {
-        radius: 11, color: "white", weight: 3, fillColor: "#d93025", fillOpacity: 1,
-        bubblingMouseEvents: false
+        radius: 14, color: "#d93025", weight: 4, fillColor: "#d93025", fillOpacity: 0.15,
+        bubblingMouseEvents: false, interactive: false
       }).addTo(mapa);
       clienteMarcador.bindTooltip(etiqueta, {
-        permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
+        permanent: true, direction: "bottom", offset: [0, 4], className: "etiqueta"
       });
     }
     resultado.style.color = "#188038";
@@ -145,6 +150,10 @@
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  function limpiar(s) {
+    return String(s || "").replace(/\s+/g, " ").trim();
+  }
+
   function hijoTexto(el, etiqueta) {
     for (var i = 0; i < el.childNodes.length; i++) {
       if (el.childNodes[i].nodeName === etiqueta) { return el.childNodes[i].textContent.trim(); }
@@ -152,49 +161,102 @@
     return "";
   }
 
-  function htmlATexto(s) {
-    if (!s) return "";
-    s = s.replace(/<br\s*\/?>/gi, "\n");
-    var doc = new DOMParser().parseFromString(s, "text/html");
-    return (doc.body.textContent || "").trim();
+  // Color original del pin en My Maps (viene dentro del nombre del estilo)
+  function colorDeEstilo(pm) {
+    var s = hijoTexto(pm, "styleUrl");
+    var re = /-([0-9A-Fa-f]{6})(?=-|$)/g;
+    var m, ultimo = null;
+    while ((m = re.exec(s)) !== null) { ultimo = m[1]; }
+    return ultimo ? "#" + ultimo : null;
   }
 
-  function detalleDe(pm) {
-    var lineas = [];
-    var desc = htmlATexto(hijoTexto(pm, "description"));
-    if (desc) { lineas.push(desc); }
+  function textoSobre(color) {
+    var r = parseInt(color.substr(1, 2), 16);
+    var g = parseInt(color.substr(3, 2), 16);
+    var b = parseInt(color.substr(5, 2), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
+  }
+
+  // Datos del cliente como pares [etiqueta, valor]
+  function camposDe(pm, nombre, ruta) {
+    var campos = [];
     var datos = pm.getElementsByTagName("Data");
     for (var i = 0; i < datos.length; i++) {
-      var clave = datos[i].getAttribute("name");
-      var valor = hijoTexto(datos[i], "value");
-      if (clave && valor) { lineas.push(clave + ": " + valor); }
+      campos.push([datos[i].getAttribute("name"), hijoTexto(datos[i], "value")]);
     }
-    return lineas.join("\n");
+    if (campos.length === 0) {
+      var desc = hijoTexto(pm, "description");
+      if (desc) {
+        var doc = new DOMParser().parseFromString(desc.replace(/<br\s*\/?>/gi, "\n"), "text/html");
+        var filas = doc.querySelectorAll("tr");
+        for (var j = 0; j < filas.length; j++) {
+          var celdas = filas[j].querySelectorAll("td,th");
+          if (celdas.length >= 2) { campos.push([celdas[0].textContent, celdas[1].textContent]); }
+        }
+        if (campos.length === 0) {
+          (doc.body.textContent || "").split("\n").forEach(function (linea) {
+            var m = linea.match(/^\s*([^:]{1,30}):\s*(.+)$/);
+            if (m) { campos.push([m[1], m[2]]); }
+            else if (linea.trim()) { campos.push(["", linea]); }
+          });
+        }
+      }
+    }
+    var limpios = [];
+    campos.forEach(function (c) {
+      var k = limpiar(c[0]);
+      var v = limpiar(c[1]);
+      if (!v || /^[-\s]+$/.test(v)) { return; }
+      if (v === nombre || v === ruta) { return; }
+      limpios.push([k, v]);
+    });
+    return limpios;
   }
 
-  function armarPopup(nombre, ruta, detalle) {
+  function armarPopup(nombre, ruta, color, campos) {
     var div = document.createElement("div");
-    var t = document.createElement("strong");
+
+    var t = document.createElement("div");
+    t.className = "ficha-titulo";
     t.textContent = nombre;
     div.appendChild(t);
-    var r = document.createElement("div");
-    r.textContent = ruta;
-    r.style.color = "#555";
-    div.appendChild(r);
-    var d = document.createElement("div");
-    d.style.whiteSpace = "pre-wrap";
-    d.style.marginTop = "6px";
-    d.textContent = detalle;
-    div.appendChild(d);
+
+    var pill = document.createElement("span");
+    pill.className = "ficha-ruta";
+    pill.style.background = color;
+    pill.style.color = textoSobre(color);
+    pill.textContent = ruta;
+    div.appendChild(pill);
+
+    campos.forEach(function (c) {
+      if (c[0]) {
+        var e = document.createElement("div");
+        e.className = "ficha-etq";
+        e.textContent = c[0];
+        div.appendChild(e);
+      }
+      var v = document.createElement("div");
+      v.className = "ficha-val";
+      v.textContent = c[1];
+      div.appendChild(v);
+    });
     return div;
   }
 
-  function crearMarcadorCliente(lat, lng, color, nombre, ruta, detalle, grupo) {
-    var m = L.circleMarker([lat, lng], {
-      radius: 7, color: "white", weight: 1.5, fillColor: color, fillOpacity: 0.95,
-      bubblingMouseEvents: false
+  function iconoPin(color) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="38" viewBox="0 0 28 38">' +
+      '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" ' +
+      'fill="' + color + '" stroke="white" stroke-width="2"/>' +
+      '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
+    return L.divIcon({
+      className: "pin", html: svg,
+      iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32]
     });
-    m.bindPopup(armarPopup(nombre, ruta, detalle), { maxWidth: 260 });
+  }
+
+  function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo) {
+    var m = L.marker([lat, lng], { icon: iconoPin(color) });
+    m.bindPopup(armarPopup(nombre, ruta, color, campos), { maxWidth: 280, minWidth: 200 });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
   }
@@ -232,18 +294,20 @@
       var ruta = padre ? hijoTexto(padre, "name") : "Sin ruta";
       if (!ruta) { ruta = "Sin ruta"; }
 
+      var colorPin = colorDeEstilo(pm);
       if (!grupos[ruta]) {
         grupos[ruta] = {
           grupo: L.layerGroup().addTo(mapa),
-          color: paleta[nombresRutas.length % paleta.length],
+          color: colorPin || paleta[nombresRutas.length % paleta.length],
           n: 0
         };
         nombresRutas.push(ruta);
         capasClientes.push(grupos[ruta].grupo);
       }
 
+      var color = colorPin || grupos[ruta].color;
       var nombre = hijoTexto(pm, "name") || "(sin nombre)";
-      crearMarcadorCliente(lat, lng, grupos[ruta].color, nombre, ruta, detalleDe(pm), grupos[ruta].grupo);
+      crearMarcadorCliente(lat, lng, color, nombre, ruta, camposDe(pm, nombre, ruta), grupos[ruta].grupo);
       grupos[ruta].n++;
       todos.push([lat, lng]);
       total++;
