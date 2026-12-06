@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rastreo de auxiliares</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
+  #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; }
+  #mapa { height: calc(100% - 44px); }
+  .etiqueta { font-weight: bold; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div id="barra">Cargando...</div>
+  <div id="mapa"></div>
+
+<script>
+  // Dirección de tu base de datos de Firebase
+  var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
+
+  // Mapa (empieza centrado en Lima)
+  var mapa = L.map("mapa").setView([-12.05, -77.04], 11);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap"
+  }).addTo(mapa);
+
+  var marcadores = {};     // un punto por auxiliar
+  var primeraVez = true;   // para ajustar el zoom solo una vez
+  var barra = document.getElementById("barra");
+
+  // Color según qué tan reciente es la señal
+  function colorPorEdad(minutos) {
+    if (minutos < 2) return "#188038";   // verde: señal reciente
+    if (minutos < 10) return "#f9ab00";  // naranja: señal algo vieja
+    return "#80868b";                    // gris: sin señal hace rato
+  }
+
+  function actualizar() {
+    fetch(BASE + "/auxiliares.json")
+      .then(function (r) { return r.json(); })
+      .then(function (datos) {
+        datos = datos || {};
+        var nombres = Object.keys(datos);
+        var puntos = [];
+
+        nombres.forEach(function (nombre) {
+          var a = datos[nombre];
+          if (!a || typeof a.lat !== "number" || typeof a.lng !== "number") return;
+
+          var minutos = (Date.now() - a.hora) / 60000;
+          var color = colorPorEdad(minutos);
+          var etiqueta = nombre + (minutos >= 2 ? "
