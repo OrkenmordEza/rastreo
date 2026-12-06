@@ -13,6 +13,9 @@
   #btnPanel, #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
   #mapa { height: calc(100% - 44px); }
   .etiqueta { font-weight: bold; font-size: 13px; }
+  .etqCliente { display: none; background: rgba(255,255,255,0.93); border: none; font-weight: bold; font-size: 11px;
+                max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; }
+  .zoomCerca .etqCliente { display: block; }
 
   #lateral { position: absolute; top: 44px; left: 0; bottom: 0; width: 280px; max-width: 85%;
              background: white; z-index: 1100; overflow-y: auto; box-sizing: border-box;
@@ -86,6 +89,14 @@
   // Capa propia para que los auxiliares se dibujen encima de los pines de clientes
   mapa.createPane("panelAux");
   mapa.getPane("panelAux").style.zIndex = 620;
+
+  // Los nombres de los clientes aparecen solo al acercar el mapa (zoom 14 o más)
+  var ZOOM_NOMBRES = 14;
+  function revisarZoomNombres() {
+    mapa.getContainer().classList.toggle("zoomCerca", mapa.getZoom() >= ZOOM_NOMBRES);
+  }
+  mapa.on("zoomend", revisarZoomNombres);
+  revisarZoomNombres();
 
   var marcadores = {};
   var posiciones = {};
@@ -561,6 +572,7 @@
   function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo) {
     var m = L.marker([lat, lng], { icon: iconoPin(color) });
     m.bindPopup(armarPopup(nombre, ruta, color, campos, lat, lng), { maxWidth: 280, minWidth: 200 });
+    m.bindTooltip(nombre, { permanent: true, direction: "right", offset: [10, -18], className: "etqCliente" });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
     return m;
