@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rastreo de auxiliares</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
   #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; }
@@ -18,25 +18,22 @@
   <div id="mapa"></div>
 
 <script>
-  // Dirección de tu base de datos de Firebase
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
 
-  // Mapa (empieza centrado en Lima)
   var mapa = L.map("mapa").setView([-12.05, -77.04], 11);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap"
   }).addTo(mapa);
 
-  var marcadores = {};     // un punto por auxiliar
-  var primeraVez = true;   // para ajustar el zoom solo una vez
+  var marcadores = {};
+  var primeraVez = true;
   var barra = document.getElementById("barra");
 
-  // Color según qué tan reciente es la señal
   function colorPorEdad(minutos) {
-    if (minutos < 2) return "#188038";   // verde: señal reciente
-    if (minutos < 10) return "#f9ab00";  // naranja: señal algo vieja
-    return "#80868b";                    // gris: sin señal hace rato
+    if (minutos < 2) return "#188038";
+    if (minutos < 10) return "#f9ab00";
+    return "#80868b";
   }
 
   function actualizar() {
@@ -53,4 +50,49 @@
 
           var minutos = (Date.now() - a.hora) / 60000;
           var color = colorPorEdad(minutos);
-          var etiqueta = nombre + (minutos >= 2 ? "
+          var etiqueta = nombre;
+          if (minutos >= 2) {
+            etiqueta = nombre + " (hace " + Math.round(minutos) + " min)";
+          }
+          var pos = [a.lat, a.lng];
+          puntos.push(pos);
+
+          if (marcadores[nombre]) {
+            marcadores[nombre].setLatLng(pos);
+            marcadores[nombre].setStyle({ fillColor: color });
+            marcadores[nombre].setTooltipContent(etiqueta);
+          } else {
+            marcadores[nombre] = L.circleMarker(pos, {
+              radius: 10, color: "white", weight: 2, fillColor: color, fillOpacity: 1
+            }).addTo(mapa);
+            marcadores[nombre].bindTooltip(etiqueta, {
+              permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
+            });
+          }
+        });
+
+        Object.keys(marcadores).forEach(function (nombre) {
+          if (!datos[nombre]) {
+            mapa.removeLayer(marcadores[nombre]);
+            delete marcadores[nombre];
+          }
+        });
+
+        if (primeraVez && puntos.length > 0) {
+          mapa.fitBounds(puntos, { padding: [60, 60], maxZoom: 15 });
+          primeraVez = false;
+        }
+
+        barra.textContent = "Auxiliares en el mapa: " + puntos.length +
+          "  |  Actualizado: " + new Date().toLocaleTimeString();
+      })
+      .catch(function () {
+        barra.textContent = "Sin conexion con la base de datos. Reintentando...";
+      });
+  }
+
+  actualizar();
+  setInterval(actualizar, 5000);
+</script>
+</body>
+</html>
