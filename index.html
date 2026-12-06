@@ -9,7 +9,8 @@
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
   #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; white-space: nowrap; overflow: hidden; }
-  #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
+  #panel.oculto { display: none; }
+  #btnPanel, #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
   #mapa { height: calc(100% - 44px); }
   .etiqueta { font-weight: bold; font-size: 13px; }
 
@@ -48,7 +49,7 @@
 </style>
 </head>
 <body>
-  <div id="barra"><button id="btnLateral">☰ Lista</button><span id="barraTexto">Cargando...</span></div>
+  <div id="barra"><button id="btnLateral">☰ Lista</button><button id="btnPanel">⚙ Panel</button><span id="barraTexto">Cargando...</span></div>
   <div id="mapa"></div>
 
   <div id="lateral">
@@ -100,9 +101,18 @@
   var clienteMarcador = null;
   var rutaLinea = null;
 
-  if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+  var panelCaja = document.getElementById("panel");
+  if (window.innerWidth < 700) {
+    lateral.classList.add("oculto");
+    panelCaja.classList.add("oculto");
+  }
   document.getElementById("btnLateral").onclick = function () {
     lateral.classList.toggle("oculto");
+    if (window.innerWidth < 700 && !lateral.classList.contains("oculto")) { panelCaja.classList.add("oculto"); }
+  };
+  document.getElementById("btnPanel").onclick = function () {
+    panelCaja.classList.toggle("oculto");
+    if (window.innerWidth < 700 && !panelCaja.classList.contains("oculto")) { lateral.classList.add("oculto"); }
   };
 
   function colorPorEdad(minutos) {
