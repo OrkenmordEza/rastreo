@@ -13,8 +13,9 @@
   .etiqueta { font-weight: bold; font-size: 13px; }
   #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
            background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
-  #panel select, #panel button { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
+  #panel select, #panel button, .btnArchivo { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
   #panel button { background: #1a73e8; color: white; border: none; border-radius: 6px; }
+  .btnArchivo { display: block; text-align: center; background: #5f6368; color: white; border-radius: 6px; cursor: pointer; }
   #ayuda { font-size: 13px; color: #555; }
   #resultado { margin-top: 10px; font-size: 16px; font-weight: bold; color: #188038; }
 </style>
@@ -24,7 +25,9 @@
   <div id="mapa"></div>
 
   <div id="panel">
-    <div id="ayuda">1) Haz clic en el mapa para marcar al cliente.<br>2) Elige un auxiliar.<br>3) Pulsa Calcular.</div>
+    <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (KML)</label>
+    <input type="file" id="archivoKML" style="display:none">
+    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), elige un auxiliar y pulsa Calcular.</div>
     <select id="selAux"></select>
     <button id="btnCalc">Calcular minutos</button>
     <div id="resultado"></div>
@@ -48,6 +51,7 @@
   var resultado = document.getElementById("resultado");
 
   var clientePunto = null;
+  var clienteNombre = "";
   var clienteMarcador = null;
   var rutaLinea = null;
 
@@ -57,16 +61,20 @@
     return "#80868b";
   }
 
-  // ---------- Marcar al cliente con un clic ----------
-  function ponerCliente(latlng) {
+  // ---------- Marcar al cliente ----------
+  function ponerCliente(latlng, nombre) {
     clientePunto = latlng;
+    clienteNombre = nombre || "";
+    var etiqueta = clienteNombre ? "Cliente: " + clienteNombre : "Cliente";
     if (clienteMarcador) {
       clienteMarcador.setLatLng(latlng);
+      clienteMarcador.setTooltipContent(etiqueta);
     } else {
       clienteMarcador = L.circleMarker(latlng, {
-        radius: 11, color: "white", weight: 3, fillColor: "#d93025", fillOpacity: 1
+        radius: 11, color: "white", weight: 3, fillColor: "#d93025", fillOpacity: 1,
+        bubblingMouseEvents: false
       }).addTo(mapa);
-      clienteMarcador.bindTooltip("Cliente", {
+      clienteMarcador.bindTooltip(etiqueta, {
         permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
       });
     }
@@ -74,14 +82,14 @@
     resultado.textContent = "Cliente marcado. Elige un auxiliar y pulsa Calcular.";
   }
 
-  mapa.on("click", function (e) { ponerCliente(e.latlng); });
+  mapa.on("click", function (e) { ponerCliente(e.latlng, ""); });
 
   // ---------- Calcular minutos con OSRM ----------
   document.getElementById("btnCalc").onclick = function () {
     var nombre = selAux.value;
     if (!clientePunto) {
       resultado.style.color = "#d93025";
-      resultado.textContent = "Primero haz clic en el mapa para marcar al cliente.";
+      resultado.textContent = "Primero marca al cliente en el mapa.";
       return;
     }
     if (!nombre || !posiciones[nombre]) {
@@ -112,6 +120,7 @@
         var texto = (minutos < 1) ? "menos de 1 minuto" : "unos " + minutos + " min";
         resultado.style.color = "#188038";
         resultado.textContent = nombre + " llega en " + texto + " (" + km + " km)";
+        if (clienteNombre) { resultado.textContent += " a " + clienteNombre; }
         if (p.minutos >= 10) {
           resultado.textContent += " ⚠️ Su señal GPS es de hace " + Math.round(p.minutos) + " min.";
         }
@@ -124,6 +133,151 @@
         resultado.style.color = "#d93025";
         resultado.textContent = "No se pudo calcular. Revisa tu internet e intenta de nuevo.";
       });
+  };
+
+  // ---------- Clientes desde un archivo KML (se lee en tu equipo, no se sube) ----------
+  var paleta = ["#9c27b0", "#00acc1", "#1a237e", "#f9a825", "#673ab7", "#2e7d32",
+                "#827717", "#689f38", "#6d4c41", "#e91e63", "#455a64", "#ff7043"];
+  var capasClientes = [];
+  var controlCapas = null;
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function hijoTexto(el, etiqueta) {
+    for (var i = 0; i < el.childNodes.length; i++) {
+      if (el.childNodes[i].nodeName === etiqueta) { return el.childNodes[i].textContent.trim(); }
+    }
+    return "";
+  }
+
+  function htmlATexto(s) {
+    if (!s) return "";
+    s = s.replace(/<br\s*\/?>/gi, "\n");
+    var doc = new DOMParser().parseFromString(s, "text/html");
+    return (doc.body.textContent || "").trim();
+  }
+
+  function detalleDe(pm) {
+    var lineas = [];
+    var desc = htmlATexto(hijoTexto(pm, "description"));
+    if (desc) { lineas.push(desc); }
+    var datos = pm.getElementsByTagName("Data");
+    for (var i = 0; i < datos.length; i++) {
+      var clave = datos[i].getAttribute("name");
+      var valor = hijoTexto(datos[i], "value");
+      if (clave && valor) { lineas.push(clave + ": " + valor); }
+    }
+    return lineas.join("\n");
+  }
+
+  function armarPopup(nombre, ruta, detalle) {
+    var div = document.createElement("div");
+    var t = document.createElement("strong");
+    t.textContent = nombre;
+    div.appendChild(t);
+    var r = document.createElement("div");
+    r.textContent = ruta;
+    r.style.color = "#555";
+    div.appendChild(r);
+    var d = document.createElement("div");
+    d.style.whiteSpace = "pre-wrap";
+    d.style.marginTop = "6px";
+    d.textContent = detalle;
+    div.appendChild(d);
+    return div;
+  }
+
+  function crearMarcadorCliente(lat, lng, color, nombre, ruta, detalle, grupo) {
+    var m = L.circleMarker([lat, lng], {
+      radius: 7, color: "white", weight: 1.5, fillColor: color, fillOpacity: 0.95,
+      bubblingMouseEvents: false
+    });
+    m.bindPopup(armarPopup(nombre, ruta, detalle), { maxWidth: 260 });
+    m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
+    m.addTo(grupo);
+  }
+
+  function cargarKML(texto) {
+    var xml = new DOMParser().parseFromString(texto, "text/xml");
+    if (xml.getElementsByTagName("parsererror").length > 0) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No pude leer ese archivo. Debe ser un KML (no KMZ).";
+      return;
+    }
+
+    capasClientes.forEach(function (g) { mapa.removeLayer(g); });
+    capasClientes = [];
+    if (controlCapas) { mapa.removeControl(controlCapas); controlCapas = null; }
+
+    var grupos = {};
+    var nombresRutas = [];
+    var todos = [];
+    var total = 0;
+    var placemarks = xml.getElementsByTagName("Placemark");
+
+    for (var i = 0; i < placemarks.length; i++) {
+      var pm = placemarks[i];
+      if (pm.getElementsByTagName("Point").length === 0) { continue; }
+      var coordEl = pm.getElementsByTagName("coordinates")[0];
+      if (!coordEl) { continue; }
+      var partes = coordEl.textContent.trim().split(",");
+      var lng = parseFloat(partes[0]);
+      var lat = parseFloat(partes[1]);
+      if (isNaN(lat) || isNaN(lng)) { continue; }
+
+      var padre = pm.parentNode;
+      while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
+      var ruta = padre ? hijoTexto(padre, "name") : "Sin ruta";
+      if (!ruta) { ruta = "Sin ruta"; }
+
+      if (!grupos[ruta]) {
+        grupos[ruta] = {
+          grupo: L.layerGroup().addTo(mapa),
+          color: paleta[nombresRutas.length % paleta.length],
+          n: 0
+        };
+        nombresRutas.push(ruta);
+        capasClientes.push(grupos[ruta].grupo);
+      }
+
+      var nombre = hijoTexto(pm, "name") || "(sin nombre)";
+      crearMarcadorCliente(lat, lng, grupos[ruta].color, nombre, ruta, detalleDe(pm), grupos[ruta].grupo);
+      grupos[ruta].n++;
+      todos.push([lat, lng]);
+      total++;
+    }
+
+    if (total === 0) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No encontré clientes (puntos) en ese archivo.";
+      return;
+    }
+
+    var superpuestas = {};
+    nombresRutas.forEach(function (r) {
+      var g = grupos[r];
+      var etiqueta = '<span style="color:' + g.color + '">&#9679;</span> ' + esc(r) + " (" + g.n + ")";
+      superpuestas[etiqueta] = g.grupo;
+    });
+    controlCapas = L.control.layers(null, superpuestas, { collapsed: true, position: "topleft" }).addTo(mapa);
+
+    Object.keys(marcadores).forEach(function (n) { marcadores[n].bringToFront(); });
+    mapa.fitBounds(todos, { padding: [40, 40] });
+
+    resultado.style.color = "#188038";
+    resultado.textContent = "Clientes cargados: " + total + " en " + nombresRutas.length + " rutas.";
+  }
+
+  document.getElementById("archivoKML").onchange = function () {
+    var archivo = this.files[0];
+    var entrada = this;
+    if (!archivo) { return; }
+    var lector = new FileReader();
+    lector.onload = function () { cargarKML(lector.result); };
+    lector.readAsText(archivo);
+    entrada.value = "";
   };
 
   // ---------- Leer ubicaciones de los auxiliares ----------
@@ -157,7 +311,8 @@
             marcadores[nombre].setTooltipContent(etiqueta);
           } else {
             marcadores[nombre] = L.circleMarker(pos, {
-              radius: 10, color: "white", weight: 2, fillColor: color, fillOpacity: 1
+              radius: 10, color: "white", weight: 2, fillColor: color, fillOpacity: 1,
+              bubblingMouseEvents: false
             }).addTo(mapa);
             marcadores[nombre].bindTooltip(etiqueta, {
               permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
@@ -173,7 +328,6 @@
           }
         });
 
-        // Actualizar la lista desplegable solo si cambió
         var firma = validos.join("|");
         if (firma !== listaActual) {
           var elegido = selAux.value;
