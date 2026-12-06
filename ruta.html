@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi ruta</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; font-family: Arial, sans-serif; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  #barra { flex: none; padding: 10px 14px; color: white; background: #1a73e8; font-size: 17px; font-weight: bold; }
+  #barra small { display: block; font-weight: normal; font-size: 13px; opacity: 0.9; margin-top: 2px; }
+  #acciones { flex: none; display: flex; gap: 8px; padding: 8px 10px; background: #f1f3f4; }
+  #acciones button { flex: 1; font-size: 14px; padding: 10px 6px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
+  #acciones button.gris { background: #5f6368; }
+  #mapa { flex: 1 1 50%; min-height: 200px; }
+  #lista { flex: 1 1 40%; overflow-y: auto; background: white; border-top: 1px solid #ddd; }
+  #aviso { padding: 8px 12px; font-size: 13px; color: #b06000; background: #fef7e0; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eee; cursor: pointer; }
+  .item:active { background: #e8f0fe; }
+  .num { flex: none; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 13px; font-weight: bold; text-align: center; line-height: 26px; }
+  .nombre { font-size: 15px; font-weight: bold; color: #202124; }
+  .sub { font-size: 13px; color: #5f6368; margin-top: 2px; }
+  .pin { background: none; border: none; }
+  .etq { background: rgba(255,255,255,0.93); border: none; font-weight: bold; font-size: 12px;
+         max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .f-titulo { font-weight: bold; font-size: 15px; margin-bottom: 6px; line-height: 1.25; }
+  .f-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
+  .f-fila { display: flex; gap: 10px; margin-bottom: 5px; }
+  .f-et { flex: none; width: 82px; font-size: 12px; font-weight: bold; color: #5f6368; }
+  .f-va { flex: 1; font-size: 13px; line-height: 1.3; }
+  .f-nav { width: 100%; margin-top: 8px; padding: 9px; font-size: 14px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
+</style>
+</head>
+<body>
+  <div id="barra">Cargando ruta...</div>
+  <div id="acciones">
+    <button id="btnYo" class="gris">📍 Mi ubicación</button>
+    <button id="btnTodo">🧭 Ruta completa en Google Maps</button>
+  </div>
+  <div id="mapa"></div>
+  <div id="lista"></div>
+
+<script>
+  // ---------- Leer los datos que vienen dentro del enlace ----------
+  function base64UrlABytes(t) {
+    t = t.replace(/-/g, "+").replace(/_/g, "/");
+    while (t.length % 4) { t += "="; }
+    var s = atob(t);
+    var b = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) { b[i] = s.charCodeAt(i); }
+    return b;
+  }
+
+  async function desempaquetar(t) {
+    var tipo = t.charAt(0);
+    var bytes = base64UrlABytes(t.slice(1));
+    if (tipo === "z") {
+      var ds = new DecompressionStream("gzip");
+      var w = ds.writable.getWriter();
+      w.write(bytes);
+      w.close();
+      bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  var datos = null;
+  var mapa = null;
+  var items = [];
+  var color = "#1a73e8";
+  var miPos = null;
+  var miMarcador = null;
+  var primerFix = true;
+  var ultimaTabla = 0;
+  var lista = document.getElementById("lista");
+
+  function mostrarError(texto) {
+    document.getElementById("barra").textContent = "Mi ruta";
+    document.getElementById("mapa").style.display = "none";
+    document.getElementById("acciones").style.display = "none";
+    lista.style.flex = "1";
+    lista.innerHTML = '<div style="padding:20px;font-size:16px;color:#d93025;">' + texto + '</div>';
+  }
+
+  (async function () {
+    var token = location.hash.slice(1);
+    if (!token) { mostrarError("Este enlace está incompleto. Pide que te lo vuelvan a enviar."); return; }
+    try {
+      datos = await desempaquetar(token);
+    } catch (e) {
+      mostrarError("No pude leer este enlace. Pide que te lo vuelvan a enviar completo.");
+      return;
+    }
+    if (!datos || !datos.i || datos.i.length === 0) {
+      mostrarError("Esta ruta no tiene clientes.");
+      return;
+    }
+    iniciar();
+  })();
+
+  // ---------- Dibujo de pines y fichas ----------
+  function svgPin(c, ancho, alto) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + ancho + '" height="' + alto + '" viewBox="0 0 28 38">' +
+      '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" ' +
+      'fill="' + c + '" stroke="white" stroke-width="2"/>' +
+      '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
+  }
+
+  function textoSobre(c) {
+    var r = parseInt(c.substr(1, 2), 16);
+    var g = parseInt(c.substr(3, 2), 16);
+    var b = parseInt(c.substr(5, 2), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
+  }
+
+  function urlNavegar(latlng) {
+    return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + latlng.lat + "," + latlng.lng;
+  }
+
+  function armarFicha(it) {
+    var div = document.createElement("div");
+
+    var t = document.createElement("div");
+    t.className = "f-titulo";
+    t.textContent = it.nombre;
+    div.appendChild(t);
+
+    var pill = document.createElement("span");
+    pill.className = "f-ruta";
+    pill.style.background = color;
+    pill.style.color = textoSobre(color);
+    pill.textContent = datos.r;
+    div.appendChild(pill);
+
+    it.campos.forEach(function (c) {
+      var fila = document.createElement("div");
+      fila.className = "f-fila";
+      var et = document.createElement("div");
+      et.className = "f-et";
+      et.textContent = c[0];
+      var va = document.createElement("div");
+      va.className = "f-va";
+      va.textContent = c[1];
+      fila.appendChild(et);
+      fila.appendChild(va);
+      div.appendChild(fila);
+    });
+
+    var nav = document.createElement("button");
+    nav.className = "f-nav";
+    nav.textContent = "🧭 Navegar hasta aquí";
+    nav.onclick = function () { window.open(urlNavegar(it.latlng), "_blank"); };
+    div.appendChild(nav);
+    return div;
+  }
+
+  function dibujarLista() {
+    lista.innerHTML = "";
+    if (!miPos) {
+      var aviso = document.createElement("div");
+      aviso.id = "aviso";
+      aviso.textContent = "Activa la ubicación del celular para ver qué cliente te queda más cerca.";
+      lista.appendChild(aviso);
+    }
+    var orden = items.slice();
+    if (miPos) { orden.sort(function (a, b) { return a.dist - b.dist; }); }
+
+    orden.forEach(function (it, idx) {
+      var fila = document.createElement("div");
+      fila.className = "item";
+
+      var num = document.createElement("div");
+      num.className = "num";
+      num.style.background = color;
+      num.style.color = textoSobre(color);
+      num.textContent = idx + 1;
+
+      var caja = document.createElement("div");
+      var nom = document.createElement("div");
+      nom.className = "nombre";
+      nom.textContent = it.nombre;
+      caja.appendChild(nom);
+
+      var partes = [];
+      if (it.min !== undefined) {
+        partes.push("≈ " + it.min + " min · " + it.km + " km");
+      } else if (miPos) {
+        partes.push((it.dist / 1000).toFixed(1) + " km en línea recta");
+      }
+      it.campos.forEach(function (c) {
+        if (c[0].toUpperCase() === "VH") { partes.push("VH: " + c[1]); }
+      });
+      if (partes.length > 0) {
+        var sub = document.createElement("div");
+        sub.className = "sub";
+        sub.textContent = partes.join("  ·  ");
+        caja.appendChild(sub);
+      }
+
+      fila.appendChild(num);
+      fila.appendChild(caja);
+      fila.onclick = function () {
+        mapa.setView(it.latlng, Math.max(mapa.getZoom(), 16));
+        it.marcador.openPopup();
+      };
+      lista.appendChild(fila);
+    });
+  }
+
+  // ---------- Inicio ----------
+  function iniciar() {
+    if (/^#[0-9a-fA-F]{6}$/.test(datos.c)) { color = datos.c; }
+    var barra = document.getElementById("barra");
+    barra.style.background = color;
+    barra.style.color = textoSobre(color);
+    barra.innerHTML = "";
+    barra.appendChild(document.createTextNode(datos.r));
+    var peq = document.createElement("small");
+    peq.textContent = datos.i.length + " clientes en esta ruta";
+    barra.appendChild(peq);
+
+    mapa = L.map("mapa", { zoomControl: false });
+    L.control.zoom({ position: "bottomright" }).addTo(mapa);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "&copy; OpenStreetMap"
+    }).addTo(mapa);
+
+    var puntos = [];
+    datos.i.forEach(function (d) {
+      var it = { nombre: d[0], latlng: L.latLng(d[1], d[2]), campos: d[3] || [] };
+      it.marcador = L.marker(it.latlng, {
+        icon: L.divIcon({ className: "pin", html: svgPin(color, 28, 38),
+                          iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32] })
+      }).addTo(mapa);
+      it.marcador.bindPopup(armarFicha(it), { maxWidth: 290, minWidth: 220 });
+      it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [10, -18], className: "etq" });
+      items.push(it);
+      puntos.push(it.latlng);
+    });
+    mapa.fitBounds(puntos, { padding: [50, 50], maxZoom: 16 });
+    setTimeout(function () { mapa.invalidateSize(); }, 300);
+
+    dibujarLista();
+
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(nuevaPosicion, function () {}, {
+        enableHighAccuracy: true, maximumAge: 10000, timeout: 30000
+      });
+    }
+
+    document.getElementById("btnYo").onclick = function () {
+      if (miPos) { mapa.setView(miPos, 16); }
+      else { alert("Activa la ubicación del celular para ver dónde estás."); }
+    };
+    document.getElementById("btnTodo").onclick = function () {
+      window.open(urlRutaCompleta(), "_blank");
+    };
+  }
+
+  function nuevaPosicion(pos) {
+    miPos = L.latLng(pos.coords.latitude, pos.coords.longitude);
+    if (!miMarcador) {
+      miMarcador = L.circleMarker(miPos, {
+        radius: 9, color: "white", weight: 3, fillColor: "#1a73e8", fillOpacity: 1, interactive: false
+      }).addTo(mapa);
+      miMarcador.bindTooltip("Tú", { permanent: true, direction: "top", offset: [0, -8], className: "etq" });
+    } else {
+      miMarcador.setLatLng(miPos);
+    }
+    items.forEach(function (it) { it.dist = miPos.distanceTo(it.latlng); });
+
+    if (primerFix) {
+      primerFix = false;
+      var todos = items.map(function (it) { return it.latlng; });
+      todos.push(miPos);
+      mapa.fitBounds(todos, { padding: [50, 50], maxZoom: 16 });
+    }
+    if (Date.now() - ultimaTabla > 120000) { pedirMinutos(); }
+    dibujarLista();
+  }
+
+  // Minutos y kilómetros por calle desde donde estás hasta cada cliente
+  function pedirMinutos() {
+    ultimaTabla = Date.now();
+    var coords = [miPos.lng + "," + miPos.lat];
+    items.forEach(function (it) { coords.push(it.latlng.lng + "," + it.latlng.lat); });
+    var url = "https://router.project-osrm.org/table/v1/driving/" + coords.join(";") +
+      "?sources=0&annotations=duration,distance";
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.durations || !d.durations[0]) { return; }
+        items.forEach(function (it, i) {
+          var seg = d.durations[0][i + 1];
+          var met = d.distances ? d.distances[0][i + 1] : null;
+          if (seg !== null && seg !== undefined) {
+            it.min = Math.max(1, Math.round(seg / 60));
+            it.km = (met !== null && met !== undefined) ? (met / 1000).toFixed(1) : (it.dist / 1000).toFixed(1);
+          }
+        });
+        dibujarLista();
+      })
+      .catch(function () { ultimaTabla = Date.now() - 60000; });
+  }
+
+  // Ruta completa en Google Maps, empezando por el cliente más cercano
+  function urlRutaCompleta() {
+    var pendientes = items.slice();
+    var orden = [];
+    var actual = miPos;
+    while (pendientes.length > 0) {
+      var mejor = 0;
+      if (actual) {
+        var menor = Infinity;
+        pendientes.forEach(function (it, i) {
+          var d = actual.distanceTo(it.latlng);
+          if (d < menor) { menor = d; mejor = i; }
+        });
+      }
+      var elegido = pendientes.splice(mejor, 1)[0];
+      orden.push(elegido);
+      actual = elegido.latlng;
+    }
+    var puntos = orden.map(function (it) { return it.latlng.lat + "," + it.latlng.lng; });
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" +
+      encodeURIComponent(puntos[puntos.length - 1]);
+    if (puntos.length > 1) {
+      url += "&waypoints=" + encodeURIComponent(puntos.slice(0, -1).join("|"));
+    }
+    return url;
+  }
+</script>
+</body>
+</html>
