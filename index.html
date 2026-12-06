@@ -8,9 +8,27 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
-  #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; }
+  #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; white-space: nowrap; overflow: hidden; }
+  #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
   #mapa { height: calc(100% - 44px); }
   .etiqueta { font-weight: bold; font-size: 13px; }
+
+  #lateral { position: absolute; top: 44px; left: 0; bottom: 0; width: 280px; max-width: 85%;
+             background: white; z-index: 1100; overflow-y: auto; box-sizing: border-box;
+             padding: 6px 12px 20px 12px; box-shadow: 2px 0 8px rgba(0,0,0,0.3); }
+  #lateral.oculto { display: none; }
+  #lateral h3 { font-size: 12px; letter-spacing: 0.6px; color: #5f6368; margin: 14px 0 4px 0; }
+  .fila { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+  .fila:hover { background: #f1f3f4; }
+  .fila.sel { background: #e8f0fe; }
+  .pto { width: 13px; height: 13px; border-radius: 50%; flex: none; border: 2px solid white; box-shadow: 0 0 0 1px #bbb; }
+  .nom { font-size: 15px; font-weight: bold; color: #202124; }
+  .sub { font-size: 12px; color: #777; }
+  .vacio { font-size: 13px; color: #888; padding: 6px; }
+  .cant { color: #888; font-size: 13px; margin-left: 4px; }
+  .fila input { margin: 0; width: 17px; height: 17px; flex: none; }
+  .pinmini { flex: none; display: inline-block; }
+
   #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
            background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
   #panel select, #panel button, .btnArchivo { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
@@ -26,8 +44,15 @@
 </style>
 </head>
 <body>
-  <div id="barra">Cargando...</div>
+  <div id="barra"><button id="btnLateral">☰ Lista</button><span id="barraTexto">Cargando...</span></div>
   <div id="mapa"></div>
+
+  <div id="lateral">
+    <h3>AUXILIARES</h3>
+    <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
+    <h3>RUTAS</h3>
+    <div id="listaRutas"><div class="vacio">Carga tu archivo KML para ver las rutas.</div></div>
+  </div>
 
   <div id="panel">
     <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (KML)</label>
@@ -41,30 +66,106 @@
 <script>
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
 
-  var mapa = L.map("mapa").setView([-12.05, -77.04], 11);
+  var mapa = L.map("mapa", { zoomControl: false }).setView([-12.05, -77.04], 11);
+  L.control.zoom({ position: "bottomright" }).addTo(mapa);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap"
   }).addTo(mapa);
 
+  // Capa propia para que los auxiliares se dibujen encima de los pines de clientes
+  mapa.createPane("panelAux");
+  mapa.getPane("panelAux").style.zIndex = 620;
+
   var marcadores = {};
   var posiciones = {};
   var primeraVez = true;
   var listaActual = "";
-  var barra = document.getElementById("barra");
+  var barra = document.getElementById("barraTexto");
   var selAux = document.getElementById("selAux");
   var resultado = document.getElementById("resultado");
+  var lateral = document.getElementById("lateral");
 
   var clientePunto = null;
   var clienteNombre = "";
   var clienteMarcador = null;
   var rutaLinea = null;
 
+  // Barra lateral: se oculta en pantallas pequeñas al inicio
+  if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+  document.getElementById("btnLateral").onclick = function () {
+    lateral.classList.toggle("oculto");
+  };
+
   function colorPorEdad(minutos) {
     if (minutos < 2) return "#188038";
     if (minutos < 10) return "#f9ab00";
     return "#80868b";
   }
+
+  function hace(min) {
+    if (min < 2) { return "en línea"; }
+    if (min < 60) { return "hace " + Math.round(min) + " min"; }
+    var h = Math.floor(min / 60);
+    if (h < 24) { return "hace " + h + " h " + Math.round(min % 60) + " min"; }
+    return "hace " + Math.floor(h / 24) + " d";
+  }
+
+  // ---------- Lista de auxiliares (barra lateral) ----------
+  function resaltarSeleccion() {
+    Object.keys(marcadores).forEach(function (n) {
+      var sel = (n === selAux.value);
+      marcadores[n].setStyle({ color: sel ? "#1a73e8" : "white", weight: sel ? 4 : 2 });
+    });
+  }
+
+  function seleccionarAux(nombre, volar) {
+    selAux.value = nombre;
+    resaltarSeleccion();
+    dibujarAux();
+    if (volar && posiciones[nombre]) {
+      mapa.flyTo(posiciones[nombre].pos, Math.max(mapa.getZoom(), 15));
+    }
+  }
+
+  function dibujarAux() {
+    var cont = document.getElementById("listaAux");
+    var nombres = Object.keys(posiciones).sort();
+    cont.innerHTML = "";
+    if (nombres.length === 0) {
+      cont.innerHTML = '<div class="vacio">Esperando ubicaciones...</div>';
+      return;
+    }
+    nombres.forEach(function (n) {
+      var info = posiciones[n];
+      var fila = document.createElement("div");
+      fila.className = "fila" + (n === selAux.value ? " sel" : "");
+
+      var pto = document.createElement("span");
+      pto.className = "pto";
+      pto.style.background = colorPorEdad(info.minutos);
+
+      var caja = document.createElement("div");
+      var nom = document.createElement("div");
+      nom.className = "nom";
+      nom.textContent = n;
+      var sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = hace(info.minutos);
+      caja.appendChild(nom);
+      caja.appendChild(sub);
+
+      fila.appendChild(pto);
+      fila.appendChild(caja);
+      fila.onclick = function () {
+        seleccionarAux(n, true);
+        if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+      };
+      cont.appendChild(fila);
+    });
+  }
+
+  selAux.onchange = function () { resaltarSeleccion(); dibujarAux(); };
 
   // ---------- Marcar al cliente (anillo rojo) ----------
   function ponerCliente(latlng, nombre) {
@@ -144,11 +245,7 @@
   var paleta = ["#9c27b0", "#00acc1", "#1a237e", "#f9a825", "#673ab7", "#2e7d32",
                 "#827717", "#689f38", "#6d4c41", "#e91e63", "#455a64", "#ff7043"];
   var capasClientes = [];
-  var controlCapas = null;
-
-  function esc(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+  var rutasInfo = [];
 
   function limpiar(s) {
     return String(s || "").replace(/\s+/g, " ").trim();
@@ -161,7 +258,6 @@
     return "";
   }
 
-  // Color original del pin en My Maps (viene dentro del nombre del estilo)
   function colorDeEstilo(pm) {
     var s = hijoTexto(pm, "styleUrl");
     var re = /-([0-9A-Fa-f]{6})(?=-|$)/g;
@@ -177,7 +273,6 @@
     return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
   }
 
-  // Datos del cliente como pares [etiqueta, valor]
   function camposDe(pm, nombre, ruta) {
     var campos = [];
     var datos = pm.getElementsByTagName("Data");
@@ -243,13 +338,16 @@
     return div;
   }
 
-  function iconoPin(color) {
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="38" viewBox="0 0 28 38">' +
+  function svgPin(color, ancho, alto) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + ancho + '" height="' + alto + '" viewBox="0 0 28 38">' +
       '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" ' +
       'fill="' + color + '" stroke="white" stroke-width="2"/>' +
       '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
+  }
+
+  function iconoPin(color) {
     return L.divIcon({
-      className: "pin", html: svg,
+      className: "pin", html: svgPin(color, 28, 38),
       iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32]
     });
   }
@@ -259,6 +357,79 @@
     m.bindPopup(armarPopup(nombre, ruta, color, campos), { maxWidth: 280, minWidth: 200 });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
+  }
+
+  // ---------- Lista de rutas (barra lateral) ----------
+  function filaRuta(r) {
+    var fila = document.createElement("div");
+    fila.className = "fila";
+
+    var caja = document.createElement("input");
+    caja.type = "checkbox";
+    caja.checked = r.visible;
+    caja.onclick = function (e) { e.stopPropagation(); };
+    caja.onchange = function () {
+      r.visible = caja.checked;
+      if (r.visible) { mapa.addLayer(r.grupo); } else { mapa.removeLayer(r.grupo); }
+    };
+
+    var pin = document.createElement("span");
+    pin.className = "pinmini";
+    pin.innerHTML = svgPin(r.color, 18, 24);
+
+    var nom = document.createElement("span");
+    nom.className = "nom";
+    nom.style.fontWeight = "normal";
+    nom.textContent = r.nombre;
+
+    var cant = document.createElement("span");
+    cant.className = "cant";
+    cant.textContent = "(" + r.n + ")";
+
+    fila.appendChild(caja);
+    fila.appendChild(pin);
+    fila.appendChild(nom);
+    fila.appendChild(cant);
+
+    fila.onclick = function () {
+      if (!r.visible) { r.visible = true; caja.checked = true; mapa.addLayer(r.grupo); }
+      mapa.fitBounds(r.puntos, { padding: [50, 50], maxZoom: 16 });
+      if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+    };
+    return fila;
+  }
+
+  function dibujarRutas() {
+    var cont = document.getElementById("listaRutas");
+    cont.innerHTML = "";
+    if (rutasInfo.length === 0) {
+      cont.innerHTML = '<div class="vacio">Carga tu archivo KML para ver las rutas.</div>';
+      return;
+    }
+
+    var todas = document.createElement("div");
+    todas.className = "fila";
+    var cajaTodas = document.createElement("input");
+    cajaTodas.type = "checkbox";
+    cajaTodas.checked = true;
+    var txt = document.createElement("span");
+    txt.className = "nom";
+    txt.style.fontWeight = "normal";
+    txt.textContent = "Todas las rutas";
+    todas.appendChild(cajaTodas);
+    todas.appendChild(txt);
+    cajaTodas.onchange = function () {
+      rutasInfo.forEach(function (r) {
+        r.visible = cajaTodas.checked;
+        if (r.visible) { mapa.addLayer(r.grupo); } else { mapa.removeLayer(r.grupo); }
+      });
+      dibujarRutas();
+      cajaTodas.checked = rutasInfo.every(function (r) { return r.visible; });
+    };
+    todas.onclick = function (e) { if (e.target !== cajaTodas) { cajaTodas.click(); } };
+    cont.appendChild(todas);
+
+    rutasInfo.forEach(function (r) { cont.appendChild(filaRuta(r)); });
   }
 
   function cargarKML(texto) {
@@ -271,7 +442,7 @@
 
     capasClientes.forEach(function (g) { mapa.removeLayer(g); });
     capasClientes = [];
-    if (controlCapas) { mapa.removeControl(controlCapas); controlCapas = null; }
+    rutasInfo = [];
 
     var grupos = {};
     var nombresRutas = [];
@@ -299,7 +470,8 @@
         grupos[ruta] = {
           grupo: L.layerGroup().addTo(mapa),
           color: colorPin || paleta[nombresRutas.length % paleta.length],
-          n: 0
+          n: 0,
+          puntos: []
         };
         nombresRutas.push(ruta);
         capasClientes.push(grupos[ruta].grupo);
@@ -309,6 +481,7 @@
       var nombre = hijoTexto(pm, "name") || "(sin nombre)";
       crearMarcadorCliente(lat, lng, color, nombre, ruta, camposDe(pm, nombre, ruta), grupos[ruta].grupo);
       grupos[ruta].n++;
+      grupos[ruta].puntos.push([lat, lng]);
       todos.push([lat, lng]);
       total++;
     }
@@ -319,15 +492,12 @@
       return;
     }
 
-    var superpuestas = {};
     nombresRutas.forEach(function (r) {
       var g = grupos[r];
-      var etiqueta = '<span style="color:' + g.color + '">&#9679;</span> ' + esc(r) + " (" + g.n + ")";
-      superpuestas[etiqueta] = g.grupo;
+      rutasInfo.push({ nombre: r, color: g.color, n: g.n, grupo: g.grupo, puntos: g.puntos, visible: true });
     });
-    controlCapas = L.control.layers(null, superpuestas, { collapsed: true, position: "topleft" }).addTo(mapa);
+    dibujarRutas();
 
-    Object.keys(marcadores).forEach(function (n) { marcadores[n].bringToFront(); });
     mapa.fitBounds(todos, { padding: [40, 40] });
 
     resultado.style.color = "#188038";
@@ -360,10 +530,6 @@
 
           var minutos = (Date.now() - a.hora) / 60000;
           var color = colorPorEdad(minutos);
-          var etiqueta = nombre;
-          if (minutos >= 2) {
-            etiqueta = nombre + " (hace " + Math.round(minutos) + " min)";
-          }
           var pos = [a.lat, a.lng];
           puntos.push(pos);
           validos.push(nombre);
@@ -372,15 +538,16 @@
           if (marcadores[nombre]) {
             marcadores[nombre].setLatLng(pos);
             marcadores[nombre].setStyle({ fillColor: color });
-            marcadores[nombre].setTooltipContent(etiqueta);
           } else {
             marcadores[nombre] = L.circleMarker(pos, {
+              pane: "panelAux",
               radius: 10, color: "white", weight: 2, fillColor: color, fillOpacity: 1,
               bubblingMouseEvents: false
             }).addTo(mapa);
-            marcadores[nombre].bindTooltip(etiqueta, {
+            marcadores[nombre].bindTooltip(nombre, {
               permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
             });
+            marcadores[nombre].on("click", function () { seleccionarAux(nombre, false); });
           }
         });
 
@@ -411,7 +578,10 @@
           primeraVez = false;
         }
 
-        barra.textContent = "Auxiliares en el mapa: " + puntos.length +
+        resaltarSeleccion();
+        dibujarAux();
+
+        barra.textContent = "Auxiliares: " + puntos.length +
           "  |  Actualizado: " + new Date().toLocaleTimeString();
       })
       .catch(function () {
