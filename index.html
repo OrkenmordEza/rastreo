@@ -61,6 +61,7 @@
   <div id="panel">
     <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (KML)</label>
     <input type="file" id="archivoKML" style="display:none">
+    <button id="btnOlvidar" style="background:#fff;color:#5f6368;border:1px solid #bbb;font-size:13px;padding:5px;">Olvidar clientes guardados</button>
     <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Luego elige un auxiliar y pulsa Calcular.</div>
     <input id="txtDireccion" placeholder="Dirección del cliente" style="width:100%;font-size:16px;padding:8px;margin-top:8px;box-sizing:border-box;">
     <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
@@ -614,7 +615,14 @@
     var entrada = this;
     if (!archivo) { return; }
     var lector = new FileReader();
-    lector.onload = function () { cargarKML(lector.result); };
+    lector.onload = function () {
+      cargarKML(lector.result);
+      if (rutasInfo.length > 0) {
+        try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {
+          resultado.textContent += " (No se pudo guardar en este navegador.)";
+        }
+      }
+    };
     lector.readAsText(archivo);
     entrada.value = "";
   };
@@ -693,6 +701,17 @@
         barra.textContent = "Sin conexion con la base de datos. Reintentando...";
       });
   }
+
+  // ---------- Cargar los clientes guardados en este navegador ----------
+  try {
+    var guardado = localStorage.getItem("kmlClientes");
+    if (guardado) { cargarKML(guardado); primeraVez = false; }
+  } catch (e) {}
+
+  document.getElementById("btnOlvidar").onclick = function () {
+    try { localStorage.removeItem("kmlClientes"); } catch (e) {}
+    location.reload();
+  };
 
   actualizar();
   setInterval(actualizar, 5000);
