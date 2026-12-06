@@ -410,34 +410,37 @@
     return m;
   }
 
-  // ---------- Enlace de Google Maps con las paradas de una ruta ----------
-  function enlaceGoogleMaps(r) {
-    var pendientes = r.items.slice();
-    var orden = [];
-    var actual = null;
-    var aux = posiciones[selAux.value];
-    if (aux) { actual = L.latLng(aux.pos[0], aux.pos[1]); }
+  // ---------- Enlace a la página de la ruta (los datos viajan dentro del enlace) ----------
+  function bytesABase64Url(bytes) {
+    var s = "";
+    for (var i = 0; i < bytes.length; i++) { s += String.fromCharCode(bytes[i]); }
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
 
-    while (pendientes.length > 0) {
-      var mejor = 0;
-      if (actual) {
-        var menor = Infinity;
-        pendientes.forEach(function (it, i) {
-          var d = actual.distanceTo(it.latlng);
-          if (d < menor) { menor = d; mejor = i; }
-        });
-      }
-      var elegido = pendientes.splice(mejor, 1)[0];
-      orden.push(elegido);
-      actual = elegido.latlng;
+  async function empaquetar(obj) {
+    var bytes = new TextEncoder().encode(JSON.stringify(obj));
+    if (typeof CompressionStream !== "undefined") {
+      var cs = new CompressionStream("gzip");
+      var w = cs.writable.getWriter();
+      w.write(bytes);
+      w.close();
+      var buf = await new Response(cs.readable).arrayBuffer();
+      return "z" + bytesABase64Url(new Uint8Array(buf));
     }
+    return "j" + bytesABase64Url(bytes);
+  }
 
-    var puntos = orden.map(function (it) { return it.latlng.lat + "," + it.latlng.lng; });
-    var destino = puntos[puntos.length - 1];
-    var paradas = puntos.slice(0, -1).join("|");
-    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(destino);
-    if (paradas) { url += "&waypoints=" + encodeURIComponent(paradas); }
-    return url;
+  function crearEnlaceRuta(r) {
+    var carga = {
+      r: r.nombre,
+      c: r.color,
+      i: r.items.map(function (it) {
+        return [it.nombre, Math.round(it.latlng.lat * 1e6) / 1e6, Math.round(it.latlng.lng * 1e6) / 1e6, it.campos];
+      })
+    };
+    return empaquetar(carga).then(function (t) {
+      return new URL("ruta.html", location.href).href + "#" + t;
+    });
   }
 
   // ---------- Lista de rutas desplegable (barra lateral) ----------
@@ -493,20 +496,29 @@
       var acciones = document.createElement("div");
       acciones.style.cssText = "display:flex;gap:6px;padding:4px 6px 6px 40px;";
       var bAbrir = document.createElement("button");
-      bAbrir.textContent = "🧭 Google Maps";
+      bAbrir.textContent = "🗺 Ver ruta";
       var bCopiar = document.createElement("button");
       bCopiar.textContent = "📋 Copiar enlace";
       [bAbrir, bCopiar].forEach(function (b) {
         b.style.cssText = "flex:1;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
       });
-      bAbrir.onclick = function () { window.open(enlaceGoogleMaps(r), "_blank"); };
+      bAbrir.onclick = function () {
+        var w = window.open("about:blank", "_blank");
+        crearEnlaceRuta(r).then(function (url) {
+          if (w) { w.location.href = url; } else { window.location.href = url; }
+        });
+      };
       bCopiar.onclick = function () {
-        var url = enlaceGoogleMaps(r);
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(url).then(function () { bCopiar.textContent = "✅ Copiado"; });
-        } else {
-          window.prompt("Copia este enlace:", url);
-        }
+        crearEnlaceRuta(r).then(function (url) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(
+              function () { bCopiar.textContent = "✅ Copiado"; },
+              function () { window.prompt("Copia este enlace:", url); }
+            );
+          } else {
+            window.prompt("Copia este enlace:", url);
+          }
+        });
       };
       acciones.appendChild(bAbrir);
       acciones.appendChild(bCopiar);
@@ -634,7 +646,7 @@
       var marcador = crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, g.grupo);
       g.n++;
       g.puntos.push([lat, lng]);
-      g.items.push({ nombre: nombre, latlng: L.latLng(lat, lng), marcador: marcador });
+      g.items.push({ nombre: nombre, latlng: L.latLng(lat, lng), marcador: marcador, campos: campos });
       todos.push([lat, lng]);
       total++;
     }
