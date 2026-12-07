@@ -159,6 +159,27 @@
     }
   }
 
+  var detallesAbiertos = {};
+
+  // Otros nombres que usan el mismo dispositivo (mismo ID), para detectar cambios de nombre
+  function duplicadosDe(n) {
+    var d = posiciones[n] && posiciones[n].datos;
+    if (!d || d.id === undefined || d.id === null || d.id === "") { return []; }
+    return Object.keys(posiciones).filter(function (m) {
+      var o = posiciones[m].datos;
+      return m !== n && o && String(o.id) === String(d.id);
+    });
+  }
+
+  function lineaDetalle(cont, etiqueta, valor) {
+    var f = document.createElement("div");
+    var e = document.createElement("b");
+    e.textContent = etiqueta + ": ";
+    f.appendChild(e);
+    f.appendChild(document.createTextNode(valor === undefined || valor === null || valor === "" ? "no disponible" : valor));
+    cont.appendChild(f);
+  }
+
   function dibujarAux() {
     var cont = document.getElementById("listaAux");
     var nombres = Object.keys(posiciones).sort();
@@ -186,13 +207,45 @@
       caja.appendChild(nom);
       caja.appendChild(sub);
 
+      var otros = duplicadosDe(n);
+      if (otros.length > 0) { nom.textContent = n + " ⚠️"; }
+
+      var flechaAux = document.createElement("span");
+      flechaAux.textContent = detallesAbiertos[n] ? "▾" : "▸";
+      flechaAux.title = "Ver detalles";
+      flechaAux.style.cssText = "margin-left:auto;padding:4px 8px;color:#5f6368;font-size:13px;";
+      flechaAux.onclick = function (e) {
+        e.stopPropagation();
+        detallesAbiertos[n] = !detallesAbiertos[n];
+        dibujarAux();
+      };
+
       fila.appendChild(pto);
       fila.appendChild(caja);
+      fila.appendChild(flechaAux);
       fila.onclick = function () {
         seleccionarAux(n, true);
         if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
       };
       cont.appendChild(fila);
+
+      if (detallesAbiertos[n]) {
+        var d = info.datos || {};
+        var det = document.createElement("div");
+        det.style.cssText = "margin:0 6px 6px 36px;padding:6px 8px;background:#f8f9fa;border-radius:6px;font-size:12px;color:#444;line-height:1.6;word-break:break-all;";
+        lineaDetalle(det, "ID del dispositivo", d.id);
+        lineaDetalle(det, "IP", d.ip);
+        var bat = d.bateria !== undefined ? d.bateria : d.batt;
+        lineaDetalle(det, "Batería", (bat === undefined || bat === null || bat === "") ? "" : bat + "%");
+        lineaDetalle(det, "Última señal", d.hora ? new Date(d.hora).toLocaleString() : "");
+        if (otros.length > 0) {
+          var aviso = document.createElement("div");
+          aviso.style.cssText = "margin-top:4px;color:#b06000;font-weight:bold;";
+          aviso.textContent = "⚠️ Este mismo dispositivo también aparece como: " + otros.join(", ");
+          det.appendChild(aviso);
+        }
+        cont.appendChild(det);
+      }
     });
   }
 
@@ -938,7 +991,7 @@
           var pos = [a.lat, a.lng];
           puntos.push(pos);
           validos.push(nombre);
-          posiciones[nombre] = { pos: pos, minutos: minutos };
+          posiciones[nombre] = { pos: pos, minutos: minutos, datos: a };
 
           if (marcadores[nombre]) {
             marcadores[nombre].setLatLng(pos);
