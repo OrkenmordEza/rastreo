@@ -78,6 +78,12 @@
   .btnExport { width: 100%; padding: 10px; font-size: 14px; font-weight: bold; border-radius: 8px; border: 1px solid #188038;
                background: #188038; color: #fff; cursor: pointer; margin-top: 4px; }
   .btnExport:hover { background: #137333; }
+  #panelCab { margin: -12px -12px 0 -12px; padding: 9px 12px; background: #1a73e8; color: #fff; font-weight: bold; font-size: 14px;
+              border-radius: 8px 8px 0 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+  #panel.plegado #panelCab { border-radius: 8px; }
+  #panel.plegado #panelCuerpo { display: none; }
+  #panelCuerpo { padding-top: 2px; }
+  .lblSel { font-size: 12px; color: #5f6368; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -100,16 +106,19 @@
   </div>
 
   <div id="panel">
+    <div id="panelCab"><span>⚙ Panel de cliente</span><span id="panelFlecha">▾</span></div>
+    <div id="panelCuerpo">
     <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (CSV o KML)</label>
     <input type="file" id="archivoKML" style="display:none">
     <button id="btnOlvidar" style="background:#fff;color:#5f6368;border:1px solid #bbb;font-size:13px;padding:5px;">Olvidar clientes guardados</button>
-    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Luego elige un auxiliar y pulsa Calcular.</div>
+    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Abajo verás quién llega primero; también puedes abrir Google Maps con tráfico.</div>
     <input id="txtDireccion" placeholder="Dirección del cliente" style="width:100%;font-size:16px;padding:8px;margin-top:8px;box-sizing:border-box;">
     <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
-    <select id="selAux"></select>
-    <button id="btnCalc">Calcular minutos</button>
+    <div class="lblSel">Auxiliar para Google Maps (se elige solo el que llega primero)</div>
+    <select id="selAux" style="margin-top:4px"></select>
     <button id="btnGoogle" style="background:#188038;">🧭 Ver en Google Maps (con tráfico)</button>
     <div id="resultado"></div>
+    </div>
   </div>
 
 <script>
@@ -153,6 +162,10 @@
     lateral.classList.add("oculto");
     panelCaja.classList.add("oculto");
   }
+  document.getElementById("panelCab").onclick = function () {
+    var plegado = panelCaja.classList.toggle("plegado");
+    document.getElementById("panelFlecha").textContent = plegado ? "▸" : "▾";
+  };
   document.getElementById("btnLateral").onclick = function () {
     lateral.classList.toggle("oculto");
     if (window.innerWidth < 700 && !lateral.classList.contains("oculto")) { panelCaja.classList.add("oculto"); }
@@ -304,7 +317,7 @@
       });
     }
     resultado.style.color = "#188038";
-    resultado.textContent = "Cliente marcado. Elige un auxiliar y pulsa Calcular.";
+    resultado.textContent = "Cliente marcado. Mira abajo quién llega primero o abre Google Maps con tráfico.";
   }
 
   mapa.on("click", function (e) { ponerCliente(e.latlng, ""); });
@@ -351,57 +364,6 @@
   document.getElementById("btnBuscar").onclick = buscarDireccion;
   document.getElementById("txtDireccion").onkeydown = function (e) {
     if (e.key === "Enter") { buscarDireccion(); }
-  };
-
-  // ---------- Calcular minutos con OSRM ----------
-  document.getElementById("btnCalc").onclick = function () {
-    var nombre = selAux.value;
-    if (!clientePunto) {
-      resultado.style.color = "#d93025";
-      resultado.textContent = "Primero marca al cliente en el mapa.";
-      return;
-    }
-    if (!nombre || !posiciones[nombre]) {
-      resultado.style.color = "#d93025";
-      resultado.textContent = "No hay ningún auxiliar seleccionado.";
-      return;
-    }
-    var p = posiciones[nombre];
-    resultado.style.color = "#555";
-    resultado.textContent = "Calculando...";
-
-    var url = "https://router.project-osrm.org/route/v1/driving/" +
-      p.pos[1] + "," + p.pos[0] + ";" +
-      clientePunto.lng + "," + clientePunto.lat +
-      "?overview=full&geometries=geojson";
-
-    fetch(url)
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (!data.routes || data.routes.length === 0) {
-          resultado.style.color = "#d93025";
-          resultado.textContent = "No encontré una ruta hacia ese punto. Prueba marcando sobre una calle.";
-          return;
-        }
-        var ruta = data.routes[0];
-        var minutos = Math.round(ruta.duration / 60);
-        var km = (ruta.distance / 1000).toFixed(1);
-        var texto = (minutos < 1) ? "menos de 1 minuto" : "unos " + minutos + " min";
-        resultado.style.color = "#188038";
-        resultado.textContent = nombre + " llega en " + texto + " (" + km + " km)";
-        if (clienteNombre) { resultado.textContent += " a " + clienteNombre; }
-        if (p.minutos >= 10) {
-          resultado.textContent += " ⚠️ Su señal GPS es de hace " + Math.round(p.minutos) + " min.";
-        }
-
-        if (rutaLinea) { mapa.removeLayer(rutaLinea); }
-        var coords = ruta.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-        rutaLinea = L.polyline(coords, { color: "#1a73e8", weight: 5, opacity: 0.8 }).addTo(mapa);
-      })
-      .catch(function () {
-        resultado.style.color = "#d93025";
-        resultado.textContent = "No se pudo calcular. Revisa tu internet e intenta de nuevo.";
-      });
   };
 
   // ---------- Abrir en Google Maps (tráfico real) desde el auxiliar elegido hasta el cliente ----------
@@ -1503,13 +1465,30 @@
     } else {
       rankDatos.filas.forEach(function (f, i) {
         var fila = document.createElement("div");
-        fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;" + (f.viejo ? "color:#888;" : "");
-        fila.textContent = (i + 1) + ". " + f.nombre + " — " +
+        fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;display:flex;align-items:center;gap:6px;" + (f.viejo ? "color:#888;" : "");
+        var tx = document.createElement("span");
+        tx.style.cssText = "flex:1;min-width:0;";
+        tx.textContent = (i + 1) + ". " + f.nombre + " — " +
           (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
           (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
-        if (i === 0 && !f.viejo) { fila.style.fontWeight = "bold"; }
+        if (i === 0 && !f.viejo) { tx.style.fontWeight = "bold"; }
+        var bg = document.createElement("button");
+        bg.textContent = "🧭";
+        bg.title = "Ver en Google Maps con tráfico desde " + f.nombre;
+        bg.style.cssText = "flex:none;border:1px solid #bbb;border-radius:6px;background:#fff;padding:4px 7px;font-size:14px;cursor:pointer;";
+        bg.onclick = function () {
+          var pa = posiciones[f.nombre];
+          if (!pa || !rankDatos || !rankDatos.ll) { return; }
+          window.open(urlNavegar(rankDatos.ll.lat, rankDatos.ll.lng, pa.pos), "_blank");
+        };
+        fila.appendChild(tx);
+        fila.appendChild(bg);
         cuerpo.appendChild(fila);
       });
+      var nota = document.createElement("div");
+      nota.style.cssText = "font-size:11px;color:#777;padding-top:5px;";
+      nota.textContent = "🧭 abre Google Maps con el tráfico real desde ese auxiliar.";
+      cuerpo.appendChild(nota);
     }
     panelRank.appendChild(cuerpo);
   }
@@ -1518,7 +1497,7 @@
     var ll = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
     var nombres = Object.keys(posiciones);
     var token = ++rankToken;
-    rankDatos = { cliente: nombreCliente, filas: null,
+    rankDatos = { cliente: nombreCliente, ll: ll, filas: null,
                   mensaje: nombres.length ? "Calculando..." : "No hay auxiliares con ubicación." };
     pintarRanking();
     if (nombres.length === 0) { return; }
@@ -1548,6 +1527,10 @@
           return a.min - b.min;
         });
         rankDatos.filas = filas;
+        var mejorFila = filas[0];
+        if (mejorFila && !mejorFila.viejo && selAux.value !== mejorFila.nombre) {
+          selAux.value = mejorFila.nombre; resaltarSeleccion(); dibujarAux();
+        }
         pintarRanking();
       })
       .catch(function () {
@@ -2030,15 +2013,85 @@
   document.getElementById("btnExportar").onclick = exportarReporte;
 
   document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
-  document.getElementById("btnOlvidar").onclick = function () {
-    if (!confirm("¿Borrar los clientes guardados y las placas asignadas a las rutas en TODOS los dispositivos?")) { return; }
-    try { localStorage.removeItem("kmlClientes"); } catch (e) {}
-    var recargar = function () { location.reload(); };
-    Promise.all([
-      fetch(BASE + "/clientes.json", { method: "DELETE" }),
-      fetch(BASE + "/asignaciones.json", { method: "DELETE" })
-    ]).then(recargar).catch(recargar);
-  };
+  document.getElementById("btnOlvidar").onclick = abrirBorrado;
+
+  function abrirBorrado() {
+    var conEstado = 0;
+    Object.keys(entregas || {}).forEach(function (k) { conEstado += Object.keys(entregas[k] || {}).length; });
+
+    var velo = document.createElement("div");
+    velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px;";
+    var caja = document.createElement("div");
+    caja.style.cssText = "background:#fff;border-radius:10px;padding:16px;width:100%;max-width:380px;box-sizing:border-box;font:14px Arial,sans-serif;line-height:1.4;max-height:92vh;overflow:auto;";
+
+    var t = document.createElement("div");
+    t.style.cssText = "font-weight:bold;font-size:17px;color:#d93025;margin-bottom:8px;";
+    t.textContent = "⚠️ Borrar clientes guardados";
+    var info = document.createElement("div");
+    info.style.cssText = "font-size:13px;color:#3c4043;";
+    info.innerHTML = "Se borrará en <b>TODOS los dispositivos</b> y no se puede deshacer:" +
+      "<div style='margin:6px 0 6px 6px'>• Los clientes cargados y sus rutas<br>" +
+      "• Las placas asignadas a las rutas<br>" +
+      "• Los estados y observaciones de hoy (<b>el reporte del día se reinicia</b>)" +
+      (conEstado ? " — hoy hay <b>" + conEstado + "</b> con estado registrado" : "") + "</div>" +
+      "La lista de flota (placas y capacidades) se conserva.";
+
+    var bRep = document.createElement("button");
+    bRep.textContent = rutasInfo.length ? "📊 Descargar el reporte de hoy antes de borrar" : "📊 No hay reporte que descargar";
+    bRep.disabled = rutasInfo.length === 0;
+    bRep.style.cssText = "width:100%;margin-top:10px;padding:10px;font-size:14px;font-weight:bold;border-radius:8px;border:1px solid #188038;background:#fff;color:#188038;cursor:pointer;" +
+      (bRep.disabled ? "opacity:.5;cursor:default;" : "");
+    bRep.onclick = function () { exportarReporte(); };
+
+    var lbl = document.createElement("div");
+    lbl.style.cssText = "margin-top:12px;font-size:13px;";
+    lbl.innerHTML = "Para confirmar, escribe <b>BORRAR</b>:";
+    var inp = document.createElement("input");
+    inp.type = "text"; inp.autocomplete = "off";
+    inp.style.cssText = "width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px;";
+
+    var msg = document.createElement("div");
+    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:4px;";
+    var fila = document.createElement("div");
+    fila.style.cssText = "display:flex;gap:8px;margin-top:4px;";
+    var bCan = document.createElement("button");
+    bCan.textContent = "Cancelar";
+    bCan.style.cssText = "flex:1;padding:11px;font-size:15px;border:none;border-radius:8px;background:#e8eaed;color:#202124;cursor:pointer;";
+    var bBor = document.createElement("button");
+    bBor.textContent = "Borrar todo";
+    bBor.disabled = true;
+    bBor.style.cssText = "flex:1;padding:11px;font-size:15px;font-weight:bold;border:none;border-radius:8px;background:#d93025;color:#fff;opacity:.4;cursor:default;";
+
+    inp.oninput = function () {
+      var ok = normalizar(inp.value) === "BORRAR";
+      bBor.disabled = !ok;
+      bBor.style.opacity = ok ? "1" : ".4";
+      bBor.style.cursor = ok ? "pointer" : "default";
+    };
+    bCan.onclick = function () { document.body.removeChild(velo); };
+    bBor.onclick = function () {
+      if (bBor.disabled) { return; }
+      bBor.disabled = true;
+      bBor.textContent = "Borrando...";
+      try { localStorage.removeItem("kmlClientes"); } catch (e) {}
+      var borrar = function (u) {
+        return fetch(BASE + u, { method: "DELETE" }).then(function (r) { if (!r.ok) { throw new Error("falló"); } });
+      };
+      Promise.all([borrar("/clientes.json"), borrar("/asignaciones.json"), borrar("/entregas/" + hoy() + ".json")])
+        .then(function () { location.reload(); })
+        .catch(function () {
+          msg.textContent = "No se pudo borrar todo. Revisa tu internet e inténtalo de nuevo.";
+          bBor.disabled = false;
+          bBor.textContent = "Borrar todo";
+        });
+    };
+    fila.appendChild(bCan);
+    fila.appendChild(bBor);
+    [t, info, bRep, lbl, inp, msg, fila].forEach(function (e) { caja.appendChild(e); });
+    velo.appendChild(caja);
+    document.body.appendChild(velo);
+    inp.focus();
+  }
 
   actualizar();
   setInterval(actualizar, 5000);
