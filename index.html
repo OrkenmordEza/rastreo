@@ -621,17 +621,20 @@
       '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
   }
 
-  function iconoPin(color) {
+  function iconoPin(color, guias) {
+    var globo = (guias > 1)
+      ? '<span style="position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;line-height:16px;padding:0 1px;border-radius:10px;background:#d93025;color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + guias + '</span>'
+      : "";
     return L.divIcon({
-      className: "pin", html: svgPin(color, 28, 38),
+      className: "pin", html: svgPin(color, 28, 38) + globo,
       iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32]
     });
   }
 
-  function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo) {
-    var m = L.marker([lat, lng], { icon: iconoPin(color) });
+  function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo, guias) {
+    var m = L.marker([lat, lng], { icon: iconoPin(color, guias) });
     m.bindPopup(armarPopup(nombre, ruta, color, campos, lat, lng), { maxWidth: 280, minWidth: 200 });
-    m.bindTooltip(nombre, { permanent: true, direction: "right", offset: [10, -18], className: "etqCliente" });
+    m.bindTooltip(nombre + (guias > 1 ? " (" + guias + " guías)" : ""), { permanent: true, direction: "right", offset: [10, -18], className: "etqCliente" });
     m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
     m.addTo(grupo);
     return m;
@@ -647,8 +650,10 @@
     var lineas = [encabezado.join(",")];
     r.items.forEach(function (it) {
       var rw = it.raw || {};
-      lineas.push([it.nombre, rw["DIRECCION"] || "", it.latlng.lat, it.latlng.lng,
-                   r.nombre, rw["VH"] || "", rw["CONTACTO"] || ""].map(celda).join(","));
+      for (var k = 0; k < (it.guias || 1); k++) {
+        lineas.push([it.nombre, rw["DIRECCION"] || "", it.latlng.lat, it.latlng.lng,
+                     r.nombre, rw["VH"] || "", rw["CONTACTO"] || ""].map(celda).join(","));
+      }
     });
     var d = new Date();
     var fecha = ("0" + d.getDate()).slice(-2) + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + d.getFullYear();
@@ -784,7 +789,7 @@
       var nom = document.createElement("div");
       nom.className = "nom";
       nom.style.fontSize = "13px";
-      nom.textContent = h.it.nombre;
+      nom.textContent = h.it.nombre + (h.it.guias > 1 ? " (" + h.it.guias + " guías)" : "");
       var sub = document.createElement("div");
       sub.className = "sub";
       sub.textContent = h.r.nombre + (direccionDe(h.it) ? " · " + direccionDe(h.it) : "");
@@ -844,7 +849,7 @@
 
     var cant = document.createElement("span");
     cant.className = "cant";
-    cant.textContent = "(" + r.n + ")";
+    cant.textContent = "(" + r.n + (r.guias > r.n ? " · " + r.guias + " guías" : "") + ")";
 
     fila.appendChild(flecha);
     fila.appendChild(caja);
@@ -908,8 +913,8 @@
         punto.style.background = r.color;
         var n = document.createElement("span");
         n.className = "nom";
-        n.textContent = it.nombre;
-        n.title = it.nombre;
+        n.textContent = it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
+        n.title = n.textContent;
         cf.appendChild(punto);
         cf.appendChild(n);
         cf.onclick = function () {
@@ -963,6 +968,19 @@
     capasClientes = [];
     rutasInfo = [];
 
+    // Mismos nombre + dirección + ruta = una sola parada con varias guías
+    var totalGuias = registros.length;
+    var porClave = {};
+    var unicos = [];
+    registros.forEach(function (rg) {
+      var dir = (rg.raw && rg.raw["DIRECCION"]) || "";
+      var clave = normalizar(rg.nombre) + "|" +
+        (dir ? normalizar(dir) : rg.lat.toFixed(5) + "," + rg.lng.toFixed(5)) + "|" + normalizar(rg.ruta);
+      if (porClave[clave]) { porClave[clave].guias++; }
+      else { rg.guias = 1; porClave[clave] = rg; unicos.push(rg); }
+    });
+    registros = unicos;
+
     var grupos = {};
     var nombresRutas = [];
     var todos = [];
@@ -975,6 +993,7 @@
           grupo: L.layerGroup().addTo(mapa),
           color: rg.color || colorRuta(ruta, nombresRutas.length),
           n: 0,
+          guias: 0,
           puntos: [],
           items: []
         };
@@ -983,10 +1002,12 @@
       }
       var g = grupos[ruta];
       var color = rg.color || g.color;
-      var marcador = crearMarcadorCliente(rg.lat, rg.lng, color, rg.nombre, ruta, rg.campos, g.grupo);
+      var camposVis = rg.guias > 1 ? [["Guías", String(rg.guias)]].concat(rg.campos) : rg.campos;
+      var marcador = crearMarcadorCliente(rg.lat, rg.lng, color, rg.nombre, ruta, camposVis, g.grupo, rg.guias);
       g.n++;
+      g.guias += rg.guias;
       g.puntos.push([rg.lat, rg.lng]);
-      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: rg.campos, raw: rg.raw });
+      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: camposVis, raw: rg.raw, guias: rg.guias });
       todos.push([rg.lat, rg.lng]);
     });
 
@@ -995,7 +1016,7 @@
       var g = grupos[r];
       g.items.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, "es"); });
       rutasInfo.push({
-        nombre: r, color: g.color, n: g.n, grupo: g.grupo,
+        nombre: r, color: g.color, n: g.n, guias: g.guias, grupo: g.grupo,
         puntos: g.puntos, items: g.items, visible: true, abierta: false
       });
     });
@@ -1005,7 +1026,7 @@
     mapa.fitBounds(todos, { padding: [40, 40] });
 
     resultado.style.color = "#188038";
-    resultado.textContent = "Clientes cargados: " + registros.length + " en " + nombresRutas.length + " rutas.";
+    resultado.textContent = "Clientes cargados: " + registros.length + " paradas (" + totalGuias + " guías) en " + nombresRutas.length + " rutas.";
   }
 
   // Lee un texto (CSV o KML) y lo muestra. Devuelve true si funcionó.
