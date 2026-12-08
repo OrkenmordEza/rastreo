@@ -894,9 +894,10 @@
   }
   function textoCantidadRuta(r) {
     var cap = capacidades[claveRuta(r.nombre)];
-    var t = "(" + r.guias + ") · " + hechasRuta(r) + "/" + r.items.length + " ✓ · " + formatoPeso(pesoRuta(r));
+    var t = hechasRuta(r) + "/" + r.items.length + " entregadas · " + formatoPeso(pesoRuta(r));
     if (cap) { t += " / " + formatoPeso(cap); }
     t += " kg";
+    if (r.guias !== r.items.length) { t += " · " + r.guias + " guías"; }
     if (excede(r)) { t = "⚠ " + t; }
     return t;
   }
@@ -1097,28 +1098,64 @@
     "font:13px Arial,sans-serif;display:none;";
   document.body.appendChild(panelRank);
 
-  function rankingAuxiliares(latlng, nombreCliente) {
-    var ll = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
-    var nombres = Object.keys(posiciones);
-    panelRank.style.display = "block";
+  var rankPlegado = true;   // empieza cerrado; el título ya muestra quién llega primero
+  var rankDatos = null;     // { cliente, filas, mensaje }
+  var rankToken = 0;
+
+  function pintarRanking() {
     panelRank.innerHTML = "";
+    if (!rankDatos) { panelRank.style.display = "none"; return; }
+    panelRank.style.display = "block";
+
     var cab = document.createElement("div");
-    cab.style.cssText = "padding:6px 10px;background:#1a73e8;color:#fff;font-weight:bold;display:flex;gap:8px;";
+    cab.style.cssText = "padding:7px 10px;background:#1a73e8;color:#fff;font-weight:bold;display:flex;gap:8px;align-items:center;cursor:pointer;";
     var tit = document.createElement("span");
-    tit.style.flex = "1";
-    tit.textContent = "Llega primero a: " + (nombreCliente || "el punto marcado");
+    tit.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    var mejor = rankDatos.filas && rankDatos.filas[0];
+    if (rankPlegado) {
+      tit.textContent = mejor
+        ? "🚚 " + mejor.nombre + (mejor.min === null ? " · sin ruta" : " · ≈ " + mejor.min + " min")
+        : "🚚 Llega primero";
+    } else {
+      tit.textContent = "Llega primero a: " + (rankDatos.cliente || "el punto marcado");
+    }
+    var fl = document.createElement("span");
+    fl.textContent = rankPlegado ? "▸" : "▾";
     var x = document.createElement("span");
     x.textContent = "✕";
-    x.style.cursor = "pointer";
-    x.onclick = function () { panelRank.style.display = "none"; };
+    x.onclick = function (e) { e.stopPropagation(); rankDatos = null; rankToken++; pintarRanking(); };
     cab.appendChild(tit);
+    cab.appendChild(fl);
     cab.appendChild(x);
+    cab.onclick = function () { rankPlegado = !rankPlegado; pintarRanking(); };
     panelRank.appendChild(cab);
+    if (rankPlegado) { return; }
 
     var cuerpo = document.createElement("div");
     cuerpo.style.padding = "6px 10px";
-    cuerpo.textContent = nombres.length ? "Calculando..." : "No hay auxiliares con ubicación.";
+    if (!rankDatos.filas) {
+      cuerpo.textContent = rankDatos.mensaje || "Calculando...";
+    } else {
+      rankDatos.filas.forEach(function (f, i) {
+        var fila = document.createElement("div");
+        fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;" + (f.viejo ? "color:#888;" : "");
+        fila.textContent = (i + 1) + ". " + f.nombre + " — " +
+          (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
+          (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
+        if (i === 0 && !f.viejo) { fila.style.fontWeight = "bold"; }
+        cuerpo.appendChild(fila);
+      });
+    }
     panelRank.appendChild(cuerpo);
+  }
+
+  function rankingAuxiliares(latlng, nombreCliente) {
+    var ll = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+    var nombres = Object.keys(posiciones);
+    var token = ++rankToken;
+    rankDatos = { cliente: nombreCliente, filas: null,
+                  mensaje: nombres.length ? "Calculando..." : "No hay auxiliares con ubicación." };
+    pintarRanking();
     if (nombres.length === 0) { return; }
 
     var coords = nombres.map(function (n) { return posiciones[n].pos[1] + "," + posiciones[n].pos[0]; });
@@ -1129,6 +1166,7 @@
     fetch(url)
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        if (token !== rankToken) { return; }
         if (!d.durations) { throw new Error("sin datos"); }
         var filas = nombres.map(function (n, i) {
           var seg = d.durations[i][0];
@@ -1137,23 +1175,21 @@
                    km: met === null || met === undefined ? null : (met / 1000).toFixed(1),
                    viejo: posiciones[n].minutos > SIN_SENAL_MIN, edad: Math.round(posiciones[n].minutos) };
         });
+        // Primero los que tienen señal, luego por minutos
         filas.sort(function (a, b) {
+          if (a.viejo !== b.viejo) { return a.viejo ? 1 : -1; }
           if (a.min === null) { return 1; }
           if (b.min === null) { return -1; }
           return a.min - b.min;
         });
-        cuerpo.innerHTML = "";
-        filas.forEach(function (f, i) {
-          var fila = document.createElement("div");
-          fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;" + (f.viejo ? "color:#888;" : "");
-          fila.textContent = (i + 1) + ". " + f.nombre + " — " +
-            (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
-            (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
-          if (i === 0 && !f.viejo) { fila.style.fontWeight = "bold"; }
-          cuerpo.appendChild(fila);
-        });
+        rankDatos.filas = filas;
+        pintarRanking();
       })
-      .catch(function () { cuerpo.textContent = "No pude calcular los tiempos. Inténtalo de nuevo."; });
+      .catch(function () {
+        if (token !== rankToken) { return; }
+        rankDatos.mensaje = "No pude calcular los tiempos. Inténtalo de nuevo.";
+        pintarRanking();
+      });
   }
   // =====================================================================
 
@@ -1189,13 +1225,25 @@
     var cant = document.createElement("span");
     cant.className = "cant";
     cant.textContent = textoCantidadRuta(r);
+    cant.style.cssText = "display:block;margin:0;font-size:12px;color:#777;";
     if (excede(r)) { cant.style.color = "#d93025"; cant.style.fontWeight = "bold"; }
+    var pct = r.items.length ? Math.round(hechasRuta(r) * 100 / r.items.length) : 0;
+    var barraAv = document.createElement("div");
+    barraAv.style.cssText = "height:4px;border-radius:2px;background:#e0e0e0;margin-top:4px;overflow:hidden;";
+    var rell = document.createElement("div");
+    rell.style.cssText = "height:100%;background:#188038;width:" + pct + "%;";
+    barraAv.appendChild(rell);
 
     fila.appendChild(flecha);
     fila.appendChild(caja);
     fila.appendChild(pin);
-    fila.appendChild(nom);
-    fila.appendChild(cant);
+    var colTxt = document.createElement("div");
+    colTxt.style.cssText = "flex:1;min-width:0;";
+    nom.style.whiteSpace = "nowrap";
+    colTxt.appendChild(nom);
+    colTxt.appendChild(cant);
+    colTxt.appendChild(barraAv);
+    fila.appendChild(colTxt);
 
     fila.onclick = function () {
       r.abierta = !r.abierta;
