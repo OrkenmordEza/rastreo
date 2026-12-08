@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="icono.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
   #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; white-space: nowrap; overflow: hidden; }
@@ -74,6 +75,9 @@
   .tblFlota td.quitar { width: 34px; text-align: center; }
   .tblFlota td.quitar button { border: none; background: none; color: #80868b; cursor: pointer; font-size: 15px; padding: 6px 8px; }
   .tblFlota td.quitar button:hover { color: #d93025; }
+  .btnExport { width: 100%; padding: 10px; font-size: 14px; font-weight: bold; border-radius: 8px; border: 1px solid #188038;
+               background: #188038; color: #fff; cursor: pointer; margin-top: 4px; }
+  .btnExport:hover { background: #137333; }
 </style>
 </head>
 <body>
@@ -91,6 +95,8 @@
     <div style="padding:0 6px 4px 6px;"><a href="https://www.google.com/maps/d/" target="_blank" style="font-size:12px;color:#1a73e8;">Abrir Google My Maps ↗</a></div>
     <div style="padding:0 6px 4px 6px;"><a href="#" id="lnkFlota" style="font-size:12px;color:#1a73e8;">🚚 Administrar flota (placas)</a></div>
     <div id="listaRutas"><div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div></div>
+    <h3>REPORTE</h3>
+    <div style="padding:0 6px 4px 6px;"><button id="btnExportar" class="btnExport">📊 Exportar reporte del día (Excel)</button></div>
   </div>
 
   <div id="panel">
@@ -613,7 +619,33 @@
   }
 
   var popupAbierto = null;
-  mapa.on("popupopen", function (e) { popupAbierto = e.popup; });
+  mapa.on("popupopen", function (e) {
+    popupAbierto = e.popup;
+    prepararEstadoPopup(e.popup);
+  });
+
+  // Arma, al abrir la ficha de un cliente, la caja de estado (atendido, reprogramado, etc.)
+  function prepararEstadoPopup(pop) {
+    var cont = pop.getContent();
+    if (!cont || !cont.querySelector) { return; }
+    var box = cont.querySelector(".estadoBox");
+    if (!box) { return; }
+    var src = pop._source, hallado = null;
+    rutasInfo.forEach(function (r) {
+      r.items.forEach(function (it) { if (it.marcador === src) { hallado = { r: r, it: it }; } });
+    });
+    if (!hallado) { return; }
+    var r = hallado.r, it = hallado.it;
+    box.innerHTML = "";
+    var cs = crearCajaEstado(
+      function (est, obs) { guardarEstado(r, it, est, obs); src.closePopup(); },
+      function () { quitarEstado(r, it); src.closePopup(); }
+    );
+    box.appendChild(cs.el);
+    var cur = estadoDe(r, it);
+    cs.refrescar(cur ? cur.estado : "", cur ? cur.obs : "");
+    pop.update();
+  }
 
   function armarPopup(nombre, ruta, color, campos, lat, lng, detalle) {
     var div = document.createElement("div");
@@ -659,6 +691,10 @@
       det.addEventListener("toggle", function () { if (popupAbierto) { popupAbierto.update(); } });
       div.appendChild(det);
     }
+
+    var boxEstado = document.createElement("div");
+    boxEstado.className = "estadoBox";
+    div.appendChild(boxEstado);
 
     var nav = document.createElement("button");
     nav.textContent = "🧭 Navegar en Google Maps";
@@ -902,12 +938,95 @@
     if (!it._k) { it._k = claveCliente(it.nombre, it.latlng.lat, it.latlng.lng); }
     return it._k;
   }
-  function estaEntregado(r, it) {
-    var e = entregas[claveRuta(r.nombre)];
-    return !!(e && e[claveDe(it)]);
+  var ESTADOS = {
+    atendido:     { txt: "Atendido",     icono: "✅", simbolo: "✓", color: "#188038" },
+    ajuste:       { txt: "Ajuste",       icono: "🛠", simbolo: "A", color: "#0288d1" },
+    reprogramado: { txt: "Reprogramado", icono: "🔁", simbolo: "↻", color: "#e37400" },
+    no_entregado: { txt: "No entregado", icono: "❌", simbolo: "✕", color: "#d93025" }
+  };
+
+  // Caja con los 4 estados + observación (se usa dentro de la ficha del cliente)
+  function crearCajaEstado(onGuardar, onQuitar) {
+    var caja = document.createElement("div");
+    caja.style.cssText = "margin:8px 0 4px 0;padding-top:8px;border-top:1px solid #eee;";
+    var et = document.createElement("div");
+    et.style.cssText = "font-size:11px;color:#777;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:5px;";
+    et.textContent = "Estado de la entrega";
+    var grid = document.createElement("div");
+    grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
+    var sel = "", botones = {};
+    function pintar() {
+      Object.keys(botones).forEach(function (k) {
+        var on = (k === sel), c = ESTADOS[k].color;
+        botones[k].style.cssText = "padding:8px 4px;font-size:13px;font-weight:bold;border-radius:8px;cursor:pointer;border:2px solid " +
+          c + ";background:" + (on ? c : "#fff") + ";color:" + (on ? "#fff" : c) + ";";
+      });
+    }
+    Object.keys(ESTADOS).forEach(function (k) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = ESTADOS[k].icono + " " + ESTADOS[k].txt;
+      b.onclick = function () { sel = k; pintar(); };
+      botones[k] = b;
+      grid.appendChild(b);
+    });
+    var ta = document.createElement("textarea");
+    ta.rows = 2;
+    ta.placeholder = "Observación (opcional)";
+    ta.style.cssText = "width:100%;box-sizing:border-box;margin-top:6px;padding:6px;font:13px Arial,sans-serif;border:1px solid #bbb;border-radius:6px;resize:vertical;";
+    ta.addEventListener("keydown", function (e) { e.stopPropagation(); });
+    var msg = document.createElement("div");
+    msg.style.cssText = "font-size:12px;color:#d93025;min-height:14px;";
+    var fila = document.createElement("div");
+    fila.style.cssText = "display:flex;gap:6px;margin-top:2px;";
+    var bG = document.createElement("button");
+    bG.type = "button";
+    bG.textContent = "Guardar estado";
+    bG.style.cssText = "flex:1;padding:9px;font-size:14px;font-weight:bold;border:none;border-radius:8px;background:#1a73e8;color:#fff;cursor:pointer;";
+    var bQ = document.createElement("button");
+    bQ.type = "button";
+    bQ.textContent = "Quitar";
+    bQ.style.cssText = "padding:9px 12px;font-size:14px;border:none;border-radius:8px;background:#e8eaed;color:#202124;cursor:pointer;display:none;";
+    bG.onclick = function () {
+      if (!sel) { msg.textContent = "Elige un estado."; return; }
+      msg.textContent = "";
+      onGuardar(sel, ta.value.trim());
+    };
+    bQ.onclick = function () { onQuitar(); };
+    fila.appendChild(bG);
+    fila.appendChild(bQ);
+    [et, grid, ta, msg, fila].forEach(function (e) { caja.appendChild(e); });
+    function refrescar(estado, obs) {
+      sel = ESTADOS[estado] ? estado : "";
+      ta.value = obs || "";
+      bQ.style.display = sel ? "block" : "none";
+      msg.textContent = "";
+      pintar();
+    }
+    refrescar("", "");
+    return { el: caja, refrescar: refrescar };
   }
+
+  // Estado registrado de un cliente hoy (o null). Los registros antiguos sin estado cuentan como "atendido"
+  function estadoDe(r, it) {
+    var e = entregas[claveRuta(r.nombre)];
+    var v = e && e[claveDe(it)];
+    if (!v) { return null; }
+    return { estado: ESTADOS[v.estado] ? v.estado : "atendido", obs: v.obs || "", hora: v.hora };
+  }
+  // "Gestionado": ya tiene algún estado (así deja de generar alertas de horario)
+  function estaEntregado(r, it) { return !!estadoDe(r, it); }
   function hechasRuta(r) {
-    return r.items.filter(function (it) { return estaEntregado(r, it); }).length;
+    return r.items.filter(function (it) {
+      var e = estadoDe(r, it);
+      return e && (e.estado === "atendido" || e.estado === "ajuste");
+    }).length;
+  }
+  function sinEntregarRuta(r) {
+    return r.items.filter(function (it) {
+      var e = estadoDe(r, it);
+      return e && (e.estado === "reprogramado" || e.estado === "no_entregado");
+    }).length;
   }
   function pesoRuta(r) {
     var t = 0;
@@ -934,6 +1053,7 @@
       hechasRuta(r) + "/" + r.items.length + " entregadas · " + formatoPeso(pesoRuta(r));
     if (cap) { t += " / " + formatoPeso(cap); }
     t += " kg";
+    if (sinEntregarRuta(r)) { t += " · " + sinEntregarRuta(r) + " sin entregar"; }
     if (r.guias !== r.items.length) { t += " · " + r.guias + " guías"; }
     if (excede(r)) { t = "⚠ " + t; }
     return t;
@@ -994,7 +1114,8 @@
   }
   // Icono y color para la fila de un cliente en la barra lateral
   function marcaCliente(r, it) {
-    if (estaEntregado(r, it)) { return { icono: "✅ ", color: "#188038" }; }
+    var est = estadoDe(r, it);
+    if (est) { return { icono: ESTADOS[est.estado].icono + " ", color: ESTADOS[est.estado].color }; }
     var ev = estadoVH(vhDe(it), new Date());
     if (ev && ev.est === "vencida") { return { icono: "⛔ ", color: "#d93025" }; }
     if (ev && ev.est === "por") { return { icono: "⏰ ", color: "#e37400" }; }
@@ -1003,15 +1124,103 @@
 
   // ---- Pin del mapa: verde si está entregado ----
   function refrescarPinCliente(r, it) {
-    var h = estaEntregado(r, it);
-    if (!!it._hecho === h) { return; }
-    it._hecho = h;
-    var c = h ? "#188038" : r.color;
+    var est = estadoDe(r, it);
+    var clave = est ? est.estado : "";
+    if ((it._est || "") === clave) { return; }
+    it._est = clave;
+    var c = est ? ESTADOS[est.estado].color : r.color;
     if (it.marcador && it.marcador.setIcon) {
       it.marcador.setIcon(iconoPin(c, it.guias));
     } else if (it.marcador && it.marcador.setStyle) {
       it.marcador.setStyle({ fillColor: c });
     }
+  }
+
+  // ---- Guardar / quitar el estado de un cliente (se comparte con la página de la ruta) ----
+  function urlEstado(r, it) {
+    return BASE + "/entregas/" + hoy() + "/" + claveRuta(r.nombre) + "/" + claveDe(it) + ".json";
+  }
+  function guardarEstado(r, it, estado, obs) {
+    var kr = claveRuta(r.nombre);
+    var antes = entregas[kr] && entregas[kr][claveDe(it)];
+    var reg = { hora: Date.now(), estado: estado, obs: obs || "" };
+    if (!entregas[kr]) { entregas[kr] = {}; }
+    entregas[kr][claveDe(it)] = reg;
+    refrescarPinCliente(r, it);
+    redibujarRutasSuave();
+    revisarAlertas();
+    fetch(urlEstado(r, it), { method: "PUT", body: JSON.stringify(reg) }).then(function (x) {
+      if (!x.ok) { throw new Error("no guardó"); }
+    }).catch(function () {
+      if (antes) { entregas[kr][claveDe(it)] = antes; } else { delete entregas[kr][claveDe(it)]; }
+      refrescarPinCliente(r, it);
+      redibujarRutasSuave();
+      revisarAlertas();
+      alert("No se pudo guardar el estado. Revisa tu internet e inténtalo otra vez.");
+    });
+  }
+  function quitarEstado(r, it) {
+    var kr = claveRuta(r.nombre);
+    if (entregas[kr]) { delete entregas[kr][claveDe(it)]; }
+    refrescarPinCliente(r, it);
+    redibujarRutasSuave();
+    revisarAlertas();
+    fetch(urlEstado(r, it), { method: "DELETE" }).catch(function () {});
+  }
+
+  // ---- Reporte del día en Excel ----
+  function exportarReporte() {
+    if (rutasInfo.length === 0) { alert("Primero carga los clientes."); return; }
+    if (typeof XLSX === "undefined") {
+      alert("No se pudo cargar el generador de Excel. Revisa tu internet y recarga la página.");
+      return;
+    }
+    // Trae lo último guardado antes de armar el archivo
+    fetch(BASE + "/entregas/" + hoy() + ".json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) { entregas = d || {}; })
+      .catch(function () {})
+      .then(generarExcel);
+  }
+
+  function generarExcel() {
+    var r2 = function (n) { return Math.round((n || 0) * 100) / 100; };
+    var detalle = [["Ruta", "Placa", "Cliente", "Dirección", "Horario (VH)", "Guías", "Peso (kg)", "Estado", "Observación", "Hora de registro"]];
+    var resumen = [["Ruta", "Placa", "Capacidad (kg)", "Peso total (kg)", "Paradas", "Atendido", "Ajuste", "Reprogramado", "No entregado", "Pendiente"]];
+    var tot = { peso: 0, n: 0, atendido: 0, ajuste: 0, reprogramado: 0, no_entregado: 0, pend: 0 };
+
+    rutasInfo.forEach(function (r) {
+      var placa = asignaciones[claveRuta(r.nombre)] || "";
+      var c = { atendido: 0, ajuste: 0, reprogramado: 0, no_entregado: 0, pend: 0 };
+      r.items.forEach(function (it) {
+        var est = estadoDe(r, it);
+        if (est) { c[est.estado]++; } else { c.pend++; }
+        detalle.push([
+          r.nombre, placa ? formatPlaca(placa) : "", it.nombre, direccionDe(it), vhDe(it), it.guias || 1, r2(it.peso),
+          est ? ESTADOS[est.estado].txt : "Pendiente",
+          est ? est.obs : "",
+          est && est.hora ? new Date(est.hora).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : ""
+        ]);
+      });
+      var peso = r2(pesoRuta(r));
+      resumen.push([r.nombre, placa ? formatPlaca(placa) : "", capacidadDe(r) || "", peso, r.items.length,
+                    c.atendido, c.ajuste, c.reprogramado, c.no_entregado, c.pend]);
+      tot.peso += peso; tot.n += r.items.length;
+      ["atendido", "ajuste", "reprogramado", "no_entregado", "pend"].forEach(function (k) { tot[k] += c[k]; });
+    });
+    resumen.push(["TOTAL", "", "", r2(tot.peso), tot.n, tot.atendido, tot.ajuste, tot.reprogramado, tot.no_entregado, tot.pend]);
+
+    var wsRes = XLSX.utils.aoa_to_sheet(resumen);
+    wsRes["!cols"] = [{ wch: 12 }, { wch: 11 }, { wch: 15 }, { wch: 16 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }];
+    var wsDet = XLSX.utils.aoa_to_sheet(detalle);
+    wsDet["!cols"] = [{ wch: 10 }, { wch: 10 }, { wch: 38 }, { wch: 55 }, { wch: 22 }, { wch: 7 }, { wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 15 }];
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsRes, "Resumen");
+    XLSX.utils.book_append_sheet(wb, wsDet, "Detalle");
+
+    var d = new Date();
+    var fecha = ("0" + d.getDate()).slice(-2) + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + d.getFullYear();
+    XLSX.writeFile(wb, "Reporte_" + fecha + ".xlsx");
   }
 
   // ---- Redibuja la lista sin perder la posición del scroll ----
@@ -1492,7 +1701,8 @@
         var mc = marcaCliente(r, it);
         n.textContent = mc.icono + it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
         if (mc.color) { n.style.color = mc.color; }
-        n.title = n.textContent;
+        var estC = estadoDe(r, it);
+        n.title = n.textContent + (estC && estC.obs ? " — " + estC.obs : "");
         cf.appendChild(punto);
         cf.appendChild(n);
         cf.onclick = function () {
@@ -1816,6 +2026,7 @@
   traerClientes();
 
   document.getElementById("lnkFlota").onclick = function (e) { e.preventDefault(); abrirFlota(); };
+  document.getElementById("btnExportar").onclick = exportarReporte;
 
   document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
   document.getElementById("btnOlvidar").onclick = function () {
