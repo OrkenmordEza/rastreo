@@ -51,6 +51,29 @@
   .ficha-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
   .ficha-etq { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.4px; }
   .ficha-val { font-size: 14px; margin-bottom: 7px; line-height: 1.3; }
+
+  .accionesRuta { padding: 6px 8px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .lblVeh { font-size: 11px; color: #5f6368; letter-spacing: 0.4px; text-transform: uppercase; }
+  .selVeh { width: 100%; font-size: 14px; padding: 8px; border: 1px solid #dadce0; border-radius: 8px; background: #fff; box-sizing: border-box; }
+  .avisoCap { font-size: 12px; color: #d93025; line-height: 1.3; }
+  .filaBtnRuta { display: flex; gap: 8px; margin-top: 2px; }
+  .btnRuta { flex: 1; font-size: 13px; font-weight: bold; padding: 9px 6px; border-radius: 8px; border: 1px solid #1a73e8;
+             background: #1a73e8; color: #fff; cursor: pointer; white-space: nowrap; }
+  .btnRuta:hover { background: #1765cc; }
+  .btnRuta.sec { background: #fff; color: #1a73e8; }
+  .btnRuta.sec:hover { background: #e8f0fe; }
+
+  .tblFlota { width: 100%; border-collapse: collapse; font: 14px Arial, sans-serif; }
+  .tblFlota th { background: #f1f3f4; color: #5f6368; font-size: 12px; text-align: left; padding: 7px 8px; border: 1px solid #dadce0; position: sticky; top: 0; }
+  .tblFlota td { border: 1px solid #dadce0; padding: 0; }
+  .tblFlota td.nfila { width: 30px; text-align: center; background: #f8f9fa; color: #80868b; font-size: 12px; }
+  .tblFlota input { width: 100%; box-sizing: border-box; border: none; padding: 9px 8px; font: 14px Arial, sans-serif; background: transparent; outline: none; }
+  .tblFlota input:focus { box-shadow: inset 0 0 0 2px #1a73e8; }
+  .tblFlota input.kg { text-align: right; }
+  .tblFlota input.mal { background: #fce8e6; }
+  .tblFlota td.quitar { width: 34px; text-align: center; }
+  .tblFlota td.quitar button { border: none; background: none; color: #80868b; cursor: pointer; font-size: 15px; padding: 6px 8px; }
+  .tblFlota td.quitar button:hover { color: #d93025; }
 </style>
 </head>
 <body>
@@ -1033,27 +1056,13 @@
       .catch(function () {});
   }
 
-  function pedirVehiculo(r) {
+  function asignarPlaca(r, placa) {
     var k = claveRuta(r.nombre);
-    var actual = asignaciones[k] ? formatPlaca(asignaciones[k]) : "";
-    var txt = window.prompt("Placa del vehículo para " + r.nombre + "\n(peso de la ruta: " +
-      formatoPeso(pesoRuta(r)) + " kg). Deja vacío para quitar la placa:", actual);
-    if (txt === null) { return; }
-    var placa = normPlaca(txt);
     var urlA = BASE + "/asignaciones/" + hoy() + "/" + k + ".json";
     if (!placa) {
       delete asignaciones[k];
       fetch(urlA, { method: "DELETE" }).catch(function () {});
     } else {
-      if (!flota[placa]) {
-        var c = window.prompt("La placa " + formatPlaca(placa) + " no está registrada.\n" +
-          "¿Cuántos kg puede cargar como máximo? (se guardará para la próxima vez):", "");
-        if (c === null) { return; }
-        var n = parsePeso(c);
-        if (!(n > 0)) { alert("Capacidad no válida. No se guardó la placa."); return; }
-        flota[placa] = n;
-        fetch(BASE + "/flota/" + placa + ".json", { method: "PUT", body: JSON.stringify(n) }).catch(function () {});
-      }
       asignaciones[k] = placa;
       fetch(urlA, { method: "PUT", body: JSON.stringify(placa) }).catch(function () {});
     }
@@ -1062,26 +1071,87 @@
     revisarAlertas();
   }
 
-  // ---- Administrar flota (lista de placas y su capacidad máxima) ----
+  // ---- Administrar flota: tabla tipo Excel (placa y capacidad máxima) ----
   function abrirFlota() {
     var velo = document.createElement("div");
     velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2000;display:flex;align-items:center;justify-content:center;padding:12px;";
     var caja = document.createElement("div");
-    caja.style.cssText = "background:#fff;border-radius:10px;padding:14px;width:100%;max-width:380px;box-sizing:border-box;font:14px Arial,sans-serif;";
+    caja.style.cssText = "background:#fff;border-radius:10px;padding:14px;width:100%;max-width:400px;box-sizing:border-box;font:14px Arial,sans-serif;";
     var t = document.createElement("div");
     t.style.cssText = "font-weight:bold;font-size:16px;margin-bottom:6px;";
     t.textContent = "🚚 Flota: placa y capacidad máxima";
     var ay = document.createElement("div");
     ay.style.cssText = "font-size:12px;color:#666;margin-bottom:8px;";
-    ay.textContent = "Una por línea: placa y kg máximos. Ejemplo: ABC-123 ; 1500. Puedes pegar desde Excel.";
-    var ta = document.createElement("textarea");
-    ta.rows = 12;
-    ta.style.cssText = "width:100%;box-sizing:border-box;font:14px monospace;padding:8px;";
-    ta.value = Object.keys(flota).sort().map(function (k) { return formatPlaca(k) + " ; " + flota[k]; }).join("\n");
+    ay.textContent = "Una fila por vehículo. También puedes pegar varias filas desde Excel.";
+
+    var envoltorio = document.createElement("div");
+    envoltorio.style.cssText = "max-height:50vh;overflow:auto;border:1px solid #dadce0;border-radius:6px;";
+    var tabla = document.createElement("table");
+    tabla.className = "tblFlota";
+    tabla.innerHTML = '<thead><tr><th></th><th>Placa</th><th style="text-align:right">Capacidad máx. (kg)</th><th></th></tr></thead>';
+    var cuerpo = document.createElement("tbody");
+    tabla.appendChild(cuerpo);
+    envoltorio.appendChild(tabla);
+
+    function renumerar() {
+      Array.prototype.forEach.call(cuerpo.children, function (tr, i) { tr.firstChild.textContent = i + 1; });
+    }
+    function agregarFila(placa, kg) {
+      var tr = document.createElement("tr");
+      var n = document.createElement("td");
+      n.className = "nfila";
+      var tdP = document.createElement("td");
+      var iP = document.createElement("input");
+      iP.type = "text"; iP.placeholder = "ABC-123"; iP.autocomplete = "off";
+      iP.style.textTransform = "uppercase";
+      iP.value = placa || "";
+      iP.onblur = function () { var q = normPlaca(iP.value); if (q) { iP.value = formatPlaca(q); } };
+      tdP.appendChild(iP);
+      var tdK = document.createElement("td");
+      var iK = document.createElement("input");
+      iK.type = "text"; iK.inputMode = "decimal"; iK.className = "kg"; iK.placeholder = "1500"; iK.autocomplete = "off";
+      iK.value = kg ? kg : "";
+      tdK.appendChild(iK);
+      var tdX = document.createElement("td");
+      tdX.className = "quitar";
+      var bx = document.createElement("button");
+      bx.textContent = "✕"; bx.title = "Quitar fila";
+      bx.onclick = function () { cuerpo.removeChild(tr); renumerar(); };
+      tdX.appendChild(bx);
+      [n, tdP, tdK, tdX].forEach(function (e) { tr.appendChild(e); });
+      cuerpo.appendChild(tr);
+      renumerar();
+      return iP;
+    }
+    Object.keys(flota).sort().forEach(function (k) { agregarFila(formatPlaca(k), flota[k]); });
+    if (cuerpo.children.length === 0) { agregarFila("", ""); }
+
+    // Pegar varias filas desde Excel (placa y kg separados por tabulación o ;)
+    cuerpo.addEventListener("paste", function (e) {
+      var txt = (e.clipboardData || window.clipboardData).getData("text");
+      if (!/[\r\n]/.test(txt.trim()) && txt.indexOf("\t") < 0) { return; }
+      e.preventDefault();
+      Array.prototype.slice.call(cuerpo.children).forEach(function (tr) {
+        if (!tr.children[1].firstChild.value.trim() && !tr.children[2].firstChild.value.trim()) { cuerpo.removeChild(tr); }
+      });
+      txt.split(/\r?\n/).forEach(function (l) {
+        if (!l.trim()) { return; }
+        var m = l.match(/^(.*?)[\s;,\t]+(\d[\d.,]*)\s*(?:kg)?\s*$/i);
+        if (m) { agregarFila(formatPlaca(normPlaca(m[1])), parsePeso(m[2])); }
+        else { agregarFila(l.trim(), ""); }
+      });
+      renumerar();
+    });
+
+    var bAgregar = document.createElement("button");
+    bAgregar.textContent = "＋ Agregar vehículo";
+    bAgregar.style.cssText = "width:100%;margin-top:8px;padding:9px;font-size:14px;border:1px dashed #1a73e8;border-radius:8px;background:#fff;color:#1a73e8;cursor:pointer;";
+    bAgregar.onclick = function () { agregarFila("", "").focus(); envoltorio.scrollTop = envoltorio.scrollHeight; };
+
     var msg = document.createElement("div");
-    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:4px;";
+    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:6px;";
     var fila = document.createElement("div");
-    fila.style.cssText = "display:flex;gap:8px;margin-top:8px;";
+    fila.style.cssText = "display:flex;gap:8px;margin-top:6px;";
     function boton(txt, fondo, color) {
       var b = document.createElement("button");
       b.textContent = txt;
@@ -1092,18 +1162,20 @@
     var bGua = boton("Guardar", "#1a73e8", "#fff");
     bCan.onclick = function () { document.body.removeChild(velo); };
     bGua.onclick = function () {
-      var nueva = {}, malas = 0;
-      ta.value.split(/\r?\n/).forEach(function (l) {
-        if (!l.trim()) { return; }
-        var m = l.match(/^(.*?)[\s;,\t]+(\d[\d.,]*)\s*(?:kg)?\s*$/i);
-        var placa = m ? normPlaca(m[1]) : "";
-        var kg = m ? parsePeso(m[2]) : 0;
-        if (placa && kg > 0) { nueva[placa] = kg; } else { malas++; }
+      var nueva = {}, errores = 0;
+      Array.prototype.forEach.call(cuerpo.children, function (tr) {
+        var iP = tr.children[1].firstChild, iK = tr.children[2].firstChild;
+        iP.classList.remove("mal"); iK.classList.remove("mal");
+        var placa = normPlaca(iP.value), kg = parsePeso(iK.value);
+        if (!placa && !iK.value.trim()) { return; }
+        if (!placa || nueva[placa] !== undefined) { iP.classList.add("mal"); errores++; return; }
+        if (!(kg > 0)) { iK.classList.add("mal"); errores++; return; }
+        nueva[placa] = kg;
       });
-      if (malas > 0) { msg.textContent = malas + " línea(s) no se entienden. Usa: ABC-123 ; 1500"; return; }
+      if (errores > 0) { msg.textContent = "Revisa las celdas en rojo: placa vacía o repetida, o capacidad no válida."; return; }
       flota = nueva;
-      var cuerpo = Object.keys(nueva).length ? { method: "PUT", body: JSON.stringify(nueva) } : { method: "DELETE" };
-      fetch(BASE + "/flota.json", cuerpo).catch(function () {});
+      var cuerpoHttp = Object.keys(nueva).length ? { method: "PUT", body: JSON.stringify(nueva) } : { method: "DELETE" };
+      fetch(BASE + "/flota.json", cuerpoHttp).catch(function () {});
       firmaCap = firmaFlota();
       redibujarRutasSuave();
       revisarAlertas();
@@ -1111,7 +1183,7 @@
     };
     fila.appendChild(bCan);
     fila.appendChild(bGua);
-    [t, ay, ta, msg, fila].forEach(function (e) { caja.appendChild(e); });
+    [t, ay, envoltorio, bAgregar, msg, fila].forEach(function (e) { caja.appendChild(e); });
     velo.appendChild(caja);
     document.body.appendChild(velo);
   }
@@ -1340,19 +1412,50 @@
 
     if (r.abierta) {
       var acciones = document.createElement("div");
-      acciones.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px 6px 40px;";
+      acciones.className = "accionesRuta";
+
+      var lblVeh = document.createElement("label");
+      lblVeh.className = "lblVeh";
+      lblVeh.textContent = "Vehículo de esta ruta";
+      var selVeh = document.createElement("select");
+      selVeh.className = "selVeh";
+      var placaAct = asignaciones[claveRuta(r.nombre)] || "";
+      var opcion = function (valor, texto) {
+        var o = document.createElement("option");
+        o.value = valor;
+        o.textContent = texto;
+        selVeh.appendChild(o);
+      };
+      opcion("", "— Sin placa asignada —");
+      var placas = Object.keys(flota).sort();
+      if (placaAct && placas.indexOf(placaAct) < 0) { placas.push(placaAct); }
+      placas.forEach(function (pl) {
+        opcion(pl, formatPlaca(pl) + (flota[pl] ? "  ·  " + formatoPeso(flota[pl]) + " kg" : ""));
+      });
+      opcion("__flota", placas.length ? "＋ Agregar / editar placas…" : "＋ Registrar placas (flota)…");
+      selVeh.value = placaAct;
+      selVeh.onchange = function () {
+        if (selVeh.value === "__flota") { selVeh.value = placaAct; abrirFlota(); return; }
+        asignarPlaca(r, selVeh.value);
+      };
+      acciones.appendChild(lblVeh);
+      acciones.appendChild(selVeh);
+
+      if (excede(r)) {
+        var avisoCap = document.createElement("div");
+        avisoCap.className = "avisoCap";
+        avisoCap.textContent = "⚠ El peso de la ruta (" + formatoPeso(pesoRuta(r)) + " kg) supera la capacidad (" + formatoPeso(capacidadDe(r)) + " kg).";
+        acciones.appendChild(avisoCap);
+      }
+
+      var filaBtn = document.createElement("div");
+      filaBtn.className = "filaBtnRuta";
       var bAbrir = document.createElement("button");
+      bAbrir.className = "btnRuta";
       bAbrir.textContent = r.parte ? "🧭 Siguiente tramo" : "🧭 Ruta completa";
       var bCopiar = document.createElement("button");
-      bCopiar.textContent = "📋 Copiar enlace";
-      var bCSV = document.createElement("button");
-      bCSV.textContent = "⬇ CSV (My Maps)";
-      var bCap = document.createElement("button");
-      bCap.textContent = "🚚 Placa";
-      bCap.onclick = function () { pedirVehiculo(r); };
-      [bAbrir, bCopiar, bCSV, bCap].forEach(function (b) {
-        b.style.cssText = "flex:1 1 45%;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
-      });
+      bCopiar.className = "btnRuta sec";
+      bCopiar.textContent = "🔗 Copiar enlace";
       bAbrir.onclick = function () {
         var tramos = tramosDeRuta(r);
         var k = r.parte || 0;
@@ -1373,11 +1476,9 @@
           }
         });
       };
-      bCSV.onclick = function () { descargarCSVRuta(r); };
-      acciones.appendChild(bAbrir);
-      acciones.appendChild(bCopiar);
-      acciones.appendChild(bCSV);
-      acciones.appendChild(bCap);
+      filaBtn.appendChild(bAbrir);
+      filaBtn.appendChild(bCopiar);
+      acciones.appendChild(filaBtn);
       bloque.appendChild(acciones);
 
       r.items.forEach(function (it) {
@@ -1718,11 +1819,13 @@
 
   document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
   document.getElementById("btnOlvidar").onclick = function () {
-    if (!confirm("¿Borrar los clientes guardados en TODOS los dispositivos?")) { return; }
+    if (!confirm("¿Borrar los clientes guardados y las placas asignadas a las rutas en TODOS los dispositivos?")) { return; }
     try { localStorage.removeItem("kmlClientes"); } catch (e) {}
-    fetch(BASE + "/clientes.json", { method: "DELETE" })
-      .then(function () { location.reload(); })
-      .catch(function () { location.reload(); });
+    var recargar = function () { location.reload(); };
+    Promise.all([
+      fetch(BASE + "/clientes.json", { method: "DELETE" }),
+      fetch(BASE + "/asignaciones.json", { method: "DELETE" })
+    ]).then(recargar).catch(recargar);
   };
 
   actualizar();
