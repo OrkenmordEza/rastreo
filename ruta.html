@@ -193,8 +193,14 @@
       '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
   }
 
-  function iconoPin(c) {
-    return L.divIcon({ className: "pin", html: svgPin(c, 28, 38),
+  function insignia(est) {
+    if (!est || !ESTADOS[est]) { return ""; }
+    return '<span style="position:absolute;top:-6px;left:-9px;min-width:16px;height:16px;line-height:16px;border-radius:50%;background:' +
+      ESTADOS[est].color + ';color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + ESTADOS[est].simbolo + '</span>';
+  }
+
+  function iconoPin(c, est) {
+    return L.divIcon({ className: "pin", html: svgPin(c, 28, 38) + insignia(est),
                        iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32] });
   }
 
@@ -331,8 +337,7 @@
   }
 
   function refrescarPin(it) {
-    var c = (it.estado && ESTADOS[it.estado]) ? ESTADOS[it.estado].color : color;
-    it.marcador.setIcon(iconoPin(c));
+    it.marcador.setIcon(iconoPin(color, it.estado));
   }
 
   function actualizarBarra() {
