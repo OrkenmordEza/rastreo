@@ -39,10 +39,13 @@
   .f-nav { width: 100%; margin-top: 8px; padding: 9px; font-size: 14px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
   .f-ok { width: 100%; margin-top: 6px; padding: 11px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background: #188038; color: white; }
   .f-ok.deshacer { background: #5f6368; font-weight: normal; }
+  #sync { flex: none; display: none; padding: 6px 12px; font-size: 13px; font-weight: bold; background: #fef7e0; color: #b06000; }
+  #sync.ok { background: #e6f4ea; color: #188038; }
 </style>
 </head>
 <body>
   <div id="barra">Cargando ruta...</div>
+  <div id="sync"></div>
   <div id="acciones">
     <button id="btnYo" class="gris">📍 Mi ubicación</button>
     <button id="btnTodo">🧭 Ruta completa en Google Maps</button>
@@ -340,27 +343,18 @@
   }
 
   function guardar(it, estado, obs) {
-    var antes = { estado: it.estado, obs: it.obs };
+    var hora = Date.now();
     aplicar(it, estado, obs);
-    it.tocado = Date.now();
+    it.hora = estado ? hora : undefined;
+    it.tocado = hora;
     refrescarPin(it);
     it.caja.refrescar(it.estado, it.obs);
     actualizarBarra();
     dibujarLista();
-    var url = BASE + "/entregas/" + hoy() + "/" + claveRuta(datos.r) + "/" + it.clave + ".json";
-    var opciones = estado
-      ? { method: "PUT", body: JSON.stringify({ hora: Date.now(), estado: estado, obs: obs || "" }) }
-      : { method: "DELETE" };
-    fetch(url, opciones).then(function (r) {
-      if (!r.ok) { throw new Error("no guardó"); }
-    }).catch(function () {
-      aplicar(it, antes.estado, antes.obs);
-      refrescarPin(it);
-      it.caja.refrescar(it.estado, it.obs);
-      actualizarBarra();
-      dibujarLista();
-      alert("No se pudo guardar el estado. Revisa tu internet e inténtalo otra vez.");
-    });
+    cachearEstados();
+    // Se envía ya; si no hay señal queda en el celular y se manda solo después (con la hora real)
+    encolar(urlItem(it), estado ? "PUT" : "DELETE",
+            estado ? JSON.stringify({ hora: hora, estado: estado, obs: obs || "" }) : null);
   }
 
   // Trae lo marcado (por ti o por otro dispositivo) y lo refleja
@@ -370,21 +364,107 @@
       .then(function (d) {
         d = d || {};
         var cambio = false;
+        var pend = {};
+        leerCola().forEach(function (o) { pend[o.url] = true; });
         items.forEach(function (it) {
-          if (Date.now() - (it.tocado || 0) < 6000) { return; }
+          if (Date.now() - (it.tocado || 0) < 6000 || pend[urlItem(it)]) { return; }
           var v = d[it.clave];
           var est = v ? (ESTADOS[v.estado] ? v.estado : "atendido") : "";
           var obs = (v && v.obs) ? v.obs : "";
           if (est !== it.estado || obs !== it.obs) {
             aplicar(it, est, obs);
+            it.hora = v ? v.hora : undefined;
             refrescarPin(it);
             it.caja.refrescar(est, obs);
             cambio = true;
           }
         });
-        if (cambio) { actualizarBarra(); dibujarLista(); }
+        if (cambio) { actualizarBarra(); dibujarLista(); cachearEstados(); }
       })
       .catch(function () {});
+  }
+
+// ---------- Modo sin internet: los cambios esperan en el celular y se envían solos ----------
+  var CLAVE_COLA = "colaEstados";
+  var vaciando = false, fallando = false, prevPend = 0, syncTimer = null;
+
+  function leerCola() {
+    try { return JSON.parse(localStorage.getItem(CLAVE_COLA) || "[]"); } catch (e) { return []; }
+  }
+  function escribirCola(c) {
+    try { localStorage.setItem(CLAVE_COLA, JSON.stringify(c)); } catch (e) {}
+  }
+  function urlItem(it) {
+    return BASE + "/entregas/" + hoy() + "/" + claveRuta(datos.r) + "/" + it.clave + ".json";
+  }
+  function encolar(url, metodo, cuerpo) {
+    var c = leerCola().filter(function (o) { return o.url !== url; });
+    c.push({ url: url, metodo: metodo, cuerpo: cuerpo, ts: Date.now() });
+    escribirCola(c);
+    actualizarSync();
+    vaciarCola();
+  }
+  function vaciarCola() {
+    if (vaciando) { return; }
+    var c = leerCola();
+    if (c.length === 0) { actualizarSync(); return; }
+    vaciando = true;
+    var op = c[0];
+    fetch(op.url, op.metodo === "PUT" ? { method: "PUT", body: op.cuerpo } : { method: "DELETE" })
+      .then(function (r) {
+        if (!r.ok) { throw new Error("no guardó"); }
+        escribirCola(leerCola().filter(function (o) { return !(o.url === op.url && o.ts === op.ts); }));
+        fallando = false;
+        vaciando = false;
+        actualizarSync();
+        vaciarCola();
+      })
+      .catch(function () { fallando = true; vaciando = false; actualizarSync(); });
+  }
+  function actualizarSync() {
+    var el = document.getElementById("sync");
+    var n = leerCola().length;
+    if (n > 0) {
+      clearTimeout(syncTimer);
+      el.className = "";
+      el.style.display = "block";
+      el.textContent = (fallando || !navigator.onLine)
+        ? "📴 Sin conexión · " + n + " cambio(s) por enviar. Se enviarán solos al volver la señal."
+        : "⏳ Enviando " + n + " cambio(s)...";
+    } else if (prevPend > 0) {
+      el.className = "ok";
+      el.style.display = "block";
+      el.textContent = "✅ Todo sincronizado";
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(function () { el.style.display = "none"; }, 3000);
+    }
+    prevPend = n;
+  }
+
+  // Copia local de los estados de hoy, para que sigan viéndose si se recarga la página sin señal
+  function claveCache() { return "estLocal|" + hoy() + "|" + claveRuta(datos.r); }
+  function cachearEstados() {
+    var o = {};
+    items.forEach(function (it) { if (it.estado) { o[it.clave] = { estado: it.estado, obs: it.obs, hora: it.hora }; } });
+    try { localStorage.setItem(claveCache(), JSON.stringify(o)); } catch (e) {}
+  }
+  function cargarCacheEstados() {
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf("estLocal|") === 0 && k.indexOf("estLocal|" + hoy() + "|") !== 0) { localStorage.removeItem(k); }
+      });
+    } catch (e) {}
+    var o = {};
+    try { o = JSON.parse(localStorage.getItem(claveCache()) || "{}"); } catch (e) {}
+    items.forEach(function (it) {
+      var v = o[it.clave];
+      if (v && ESTADOS[v.estado]) {
+        aplicar(it, v.estado, v.obs);
+        it.hora = v.hora;
+        refrescarPin(it);
+        it.caja.refrescar(it.estado, it.obs);
+      }
+    });
   }
 
   function dibujarLista() {
@@ -470,7 +550,7 @@
     mapa = L.map("mapa", { zoomControl: false });
     L.control.zoom({ position: "bottomright" }).addTo(mapa);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, attribution: "&copy; OpenStreetMap"
+      maxZoom: 19, crossOrigin: true, attribution: "&copy; OpenStreetMap"
     }).addTo(mapa);
 
     var puntos = [];
@@ -486,10 +566,18 @@
     mapa.fitBounds(puntos, { padding: [50, 50], maxZoom: 16 });
     setTimeout(function () { mapa.invalidateSize(); }, 300);
 
+    cargarCacheEstados();
     actualizarBarra();
     dibujarLista();
     traerEntregas();
     setInterval(traerEntregas, 8000);
+
+    // Modo sin internet: reintenta enviar lo pendiente y guarda la página en el celular
+    window.addEventListener("online", vaciarCola);
+    window.addEventListener("offline", actualizarSync);
+    setInterval(vaciarCola, 15000);
+    vaciarCola();
+    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }
     setInterval(dibujarLista, 60000); // para que los horarios VH se actualicen solos
 
     if (navigator.geolocation) {
