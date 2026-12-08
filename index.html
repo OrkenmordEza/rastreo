@@ -1220,7 +1220,8 @@
 
     var d = new Date();
     var fecha = ("0" + d.getDate()).slice(-2) + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + d.getFullYear();
-    XLSX.writeFile(wb, "Reporte_" + fecha + ".xlsx");
+    var hora = ("0" + d.getHours()).slice(-2) + "-" + ("0" + d.getMinutes()).slice(-2);
+    XLSX.writeFile(wb, "Reporte_" + fecha + "_" + hora + ".xlsx");
   }
 
   // ---- Redibuja la lista sin perder la posición del scroll ----
