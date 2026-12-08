@@ -24,6 +24,9 @@
 
   var vigilante = null;
   var pantalla = null;
+  var bateria = null;          // porcentaje, si el celular lo permite
+  var anterior = null;         // última posición donde estuvo "en movimiento"
+  var quietoDesde = null;      // desde cuándo está en el mismo sitio
   var nombreInput = document.getElementById("nombre");
   var boton = document.getElementById("boton");
   var estado = document.getElementById("estado");
@@ -32,14 +35,46 @@
   var params = new URLSearchParams(location.search);
   if (params.get("nombre")) { nombreInput.value = params.get("nombre"); }
 
+  // Batería (funciona en Chrome para Android; si no, simplemente no se envía)
+  try {
+    if (navigator.getBattery) {
+      navigator.getBattery().then(function (b) {
+        function leer() { bateria = Math.round(b.level * 100); }
+        leer();
+        b.addEventListener("levelchange", leer);
+      });
+    }
+  } catch (e) {}
+
+  // Distancia en metros entre dos puntos
+  function metros(lat1, lng1, lat2, lng2) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   function enviar(pos) {
     var nombre = nombreInput.value.trim();
+    var lat = pos.coords.latitude, lng = pos.coords.longitude;
+    var ahora = Date.now();
+
+    // Si se movió más de 40 m, reinicia el contador de "detenido"
+    if (!anterior || metros(anterior.lat, anterior.lng, lat, lng) > 40) {
+      anterior = { lat: lat, lng: lng };
+      quietoDesde = ahora;
+    }
+
     var datos = {
       nombre: nombre,
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      hora: Date.now()
+      lat: lat,
+      lng: lng,
+      hora: ahora,
+      quieto_desde: quietoDesde
     };
+    if (bateria !== null) { datos.bateria = bateria; }
+
     fetch(BASE + "/auxiliares/" + encodeURIComponent(nombre) + ".json", {
       method: "PUT",
       body: JSON.stringify(datos)
@@ -56,6 +91,8 @@
 
   async function iniciar() {
     if (!nombreInput.value.trim()) { estado.textContent = "Primero escribe tu nombre."; return; }
+    anterior = null;
+    quietoDesde = null;
     vigilante = navigator.geolocation.watchPosition(enviar, errorGPS,
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     try { pantalla = await navigator.wakeLock.request("screen"); } catch (e) {}
