@@ -58,6 +58,10 @@
   <div id="mapa"></div>
 
   <div id="lateral">
+    <h3>BUSCAR CLIENTE</h3>
+    <input id="txtBuscarCliente" placeholder="Nombre o dirección..." autocomplete="off"
+           style="width:100%;font-size:15px;padding:8px;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;">
+    <div id="resBusqueda"></div>
     <h3>AUXILIARES</h3>
     <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
     <h3>RUTAS</h3>
@@ -727,6 +731,88 @@
     return url;
   }
 
+  // ---------- Buscar clientes por nombre o dirección ----------
+  function irACliente(r, it) {
+    if (!r.visible) { r.visible = true; mapa.addLayer(r.grupo); dibujarRutas(); }
+    mapa.setView(it.latlng, Math.max(mapa.getZoom(), 17));
+    it.marcador.openPopup();
+    ponerCliente(it.latlng, it.nombre);
+    if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+  }
+
+  function direccionDe(it) {
+    var d = "";
+    (it.campos || []).forEach(function (c) {
+      if (!d && normalizar(c[0]).indexOf("DIRECCION") === 0) { d = c[1]; }
+    });
+    return d;
+  }
+
+  function refrescarBusqueda() {
+    var cont = document.getElementById("resBusqueda");
+    var caja = document.getElementById("txtBuscarCliente");
+    cont.innerHTML = "";
+    var palabras = normalizar(caja.value).split(" ").filter(function (p) { return p; });
+    if (palabras.length === 0) { return; }
+
+    var hallados = [];
+    rutasInfo.forEach(function (r) {
+      r.items.forEach(function (it) {
+        var texto = normalizar(it.nombre + " " + (it.campos || []).map(function (c) { return c[1]; }).join(" "));
+        var ok = palabras.every(function (p) { return texto.indexOf(p) >= 0; });
+        if (ok) { hallados.push({ r: r, it: it }); }
+      });
+    });
+
+    if (hallados.length === 0) {
+      cont.innerHTML = '<div class="vacio">No encontré ningún cliente con eso.</div>';
+      return;
+    }
+
+    hallados.slice(0, 25).forEach(function (h) {
+      var fila = document.createElement("div");
+      fila.className = "fila";
+      fila.style.alignItems = "flex-start";
+
+      var punto = document.createElement("span");
+      punto.className = "minipto";
+      punto.style.background = h.r.color;
+      punto.style.marginTop = "5px";
+
+      var caja2 = document.createElement("div");
+      caja2.style.minWidth = "0";
+      var nom = document.createElement("div");
+      nom.className = "nom";
+      nom.style.fontSize = "13px";
+      nom.textContent = h.it.nombre;
+      var sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = h.r.nombre + (direccionDe(h.it) ? " · " + direccionDe(h.it) : "");
+      caja2.appendChild(nom);
+      caja2.appendChild(sub);
+
+      fila.appendChild(punto);
+      fila.appendChild(caja2);
+      fila.onclick = function () { irACliente(h.r, h.it); };
+      cont.appendChild(fila);
+    });
+
+    if (hallados.length > 25) {
+      var mas = document.createElement("div");
+      mas.className = "vacio";
+      mas.textContent = "Mostrando 25 de " + hallados.length + ". Escribe más para afinar.";
+      cont.appendChild(mas);
+    }
+  }
+
+  document.getElementById("txtBuscarCliente").oninput = refrescarBusqueda;
+  document.getElementById("txtBuscarCliente").onkeydown = function (e) {
+    if (e.key === "Enter") {
+      var primera = document.querySelector("#resBusqueda .fila");
+      if (primera) { primera.click(); }
+    }
+  };
+
   // ---------- Lista de rutas desplegable (barra lateral) ----------
   function bloqueRuta(r) {
     var bloque = document.createElement("div");
@@ -914,6 +1000,7 @@
       });
     });
     dibujarRutas();
+    refrescarBusqueda();
 
     mapa.fitBounds(todos, { padding: [40, 40] });
 
