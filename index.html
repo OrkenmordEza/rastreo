@@ -257,6 +257,7 @@
 
   // ---------- Marcar al cliente (anillo rojo) ----------
   function ponerCliente(latlng, nombre) {
+    rankingAuxiliares(latlng, nombre);
     clientePunto = latlng;
     clienteNombre = nombre || "";
     var etiqueta = clienteNombre ? "Cliente: " + clienteNombre : "Cliente";
@@ -848,6 +849,314 @@
     }
   };
 
+  // =====================================================================
+  // NUEVO: entregas, capacidad, horarios VH, alertas y ranking de auxiliares
+  // =====================================================================
+  var SIN_SENAL_MIN = 10;     // minutos sin señal para avisar
+  var BATERIA_MIN = 20;       // % de batería para avisar
+  var QUIETO_MIN = 15;        // minutos detenido para avisar
+
+  var entregas = {};          // { claveRuta: { claveCliente: {hora} } } (solo de hoy)
+  var capacidades = {};       // { claveRuta: kg }
+  var firmaEntregas = "";
+  var firmaCap = "";
+
+  function hoy() {
+    var d = new Date();
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  }
+  function claveRuta(s) { return String(s || "").replace(/[^A-Za-z0-9]/g, "_"); }
+  function claveCliente(nombre, lat, lng) {
+    var h = 0, s = String(nombre);
+    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
+    var f = function (n) { return n.toFixed(4).replace("-", "m").replace(".", "p"); };
+    return f(lat) + "__" + f(lng) + "__" + (h >>> 0).toString(36);
+  }
+  function claveDe(it) {
+    if (!it._k) { it._k = claveCliente(it.nombre, it.latlng.lat, it.latlng.lng); }
+    return it._k;
+  }
+  function estaEntregado(r, it) {
+    var e = entregas[claveRuta(r.nombre)];
+    return !!(e && e[claveDe(it)]);
+  }
+  function hechasRuta(r) {
+    return r.items.filter(function (it) { return estaEntregado(r, it); }).length;
+  }
+  function pesoRuta(r) {
+    var t = 0;
+    r.items.forEach(function (it) { t += it.peso || 0; });
+    return t;
+  }
+  function excede(r) {
+    var cap = capacidades[claveRuta(r.nombre)];
+    return !!cap && pesoRuta(r) > cap;
+  }
+  function textoCantidadRuta(r) {
+    var cap = capacidades[claveRuta(r.nombre)];
+    var t = "(" + r.guias + ") · " + hechasRuta(r) + "/" + r.items.length + " ✓ · " + formatoPeso(pesoRuta(r));
+    if (cap) { t += " / " + formatoPeso(cap); }
+    t += " kg";
+    if (excede(r)) { t = "⚠ " + t; }
+    return t;
+  }
+
+  // ---- Horarios VH ----
+  function parseVH(texto) {
+    var t = String(texto || "").toUpperCase();
+    if (/^\s*0\s*$/.test(t)) { return null; }
+    t = t.replace(/\([A-Z\s\-]*\)/g, " ");
+    if (!/\d/.test(t)) { return null; }
+    var ventanas = [];
+    t.split("/").forEach(function (seg, k) {
+      var horas = [];
+      var re = /(\d{1,2})(?::(\d{2}))?/g, m;
+      while ((m = re.exec(seg)) !== null) {
+        var h = parseInt(m[1], 10);
+        if (h > 24) { continue; }
+        horas.push(h * 60 + (m[2] ? parseInt(m[2], 10) : 0));
+      }
+      if (horas.length === 0) { return; }
+      if (k > 0) { horas = horas.map(function (x) { return x < 420 ? x + 720 : x; }); }
+      if (horas.length >= 2) {
+        var a = horas[0], b = horas[1];
+        if (b <= a) { b += 720; }
+        ventanas.push([a, b]);
+      } else if (/HASTA/.test(seg)) {
+        var f = horas[0];
+        if (f < 420) { f += 720; }
+        ventanas.push([0, f]);
+      } else {
+        ventanas.push([horas[0], 1440]);
+      }
+    });
+    return ventanas.length ? ventanas : null;
+  }
+  function estadoVH(texto, ahora) {
+    var v = parseVH(texto);
+    if (!v) { return null; }
+    var min = ahora.getHours() * 60 + ahora.getMinutes();
+    var dentro = null, proxima = null;
+    v.forEach(function (w) {
+      if (min >= w[0] && min <= w[1]) { dentro = w; }
+      else if (min < w[0] && (!proxima || w[0] < proxima[0])) { proxima = w; }
+    });
+    if (dentro) {
+      var resta = dentro[1] - min;
+      if (dentro[1] < 1440 && resta <= 60) { return { est: "por", min: resta }; }
+      return { est: "ok" };
+    }
+    if (proxima) { return { est: "antes", min: proxima[0] - min }; }
+    return { est: "vencida" };
+  }
+  function vhDe(it) {
+    var t = "";
+    (it.campos || []).forEach(function (c) { if (!t && String(c[0]).toUpperCase() === "VH") { t = c[1]; } });
+    return t;
+  }
+  // Icono y color para la fila de un cliente en la barra lateral
+  function marcaCliente(r, it) {
+    if (estaEntregado(r, it)) { return { icono: "✅ ", color: "#188038" }; }
+    var ev = estadoVH(vhDe(it), new Date());
+    if (ev && ev.est === "vencida") { return { icono: "⛔ ", color: "#d93025" }; }
+    if (ev && ev.est === "por") { return { icono: "⏰ ", color: "#e37400" }; }
+    return { icono: "", color: "" };
+  }
+
+  // ---- Pin del mapa: verde si está entregado ----
+  function refrescarPinCliente(r, it) {
+    var h = estaEntregado(r, it);
+    if (!!it._hecho === h) { return; }
+    it._hecho = h;
+    var c = h ? "#188038" : r.color;
+    if (it.marcador && it.marcador.setIcon) {
+      it.marcador.setIcon(iconoPin(c, it.guias));
+    } else if (it.marcador && it.marcador.setStyle) {
+      it.marcador.setStyle({ fillColor: c });
+    }
+  }
+
+  // ---- Redibuja la lista sin perder la posición del scroll ----
+  function redibujarRutasSuave() {
+    var cont = document.getElementById("listaRutas");
+    var padre = cont.parentElement;
+    var s1 = cont.scrollTop, s2 = padre ? padre.scrollTop : 0;
+    dibujarRutas();
+    cont.scrollTop = s1;
+    if (padre) { padre.scrollTop = s2; }
+  }
+
+  // ---- Traer entregas y capacidades de Firebase ----
+  function traerEntregas() {
+    fetch(BASE + "/entregas/" + hoy() + ".json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        entregas = d || {};
+        // También se refresca cada 2 min para que los horarios VH cambien de color
+        var firma = JSON.stringify(entregas) + "|" + Math.floor(Date.now() / 120000);
+        if (firma === firmaEntregas) { return; }
+        firmaEntregas = firma;
+        rutasInfo.forEach(function (r) { r.items.forEach(function (it) { refrescarPinCliente(r, it); }); });
+        redibujarRutasSuave();
+      })
+      .catch(function () {});
+  }
+  function traerCapacidades() {
+    fetch(BASE + "/capacidades.json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        capacidades = d || {};
+        var firma = JSON.stringify(capacidades);
+        if (firma === firmaCap) { return; }
+        firmaCap = firma;
+        redibujarRutasSuave();
+      })
+      .catch(function () {});
+  }
+  function pedirCapacidad(r) {
+    var k = claveRuta(r.nombre);
+    var actual = capacidades[k] || "";
+    var txt = window.prompt("Capacidad del vehículo para " + r.nombre + " en kg\n(Peso actual de la ruta: " +
+      formatoPeso(pesoRuta(r)) + " kg). Deja vacío o 0 para quitarla:", actual);
+    if (txt === null) { return; }
+    var n = parsePeso(txt);
+    var url = BASE + "/capacidades/" + k + ".json";
+    if (n > 0) {
+      capacidades[k] = n;
+      fetch(url, { method: "PUT", body: JSON.stringify(n) }).catch(function () {});
+    } else {
+      delete capacidades[k];
+      fetch(url, { method: "DELETE" }).catch(function () {});
+    }
+    firmaCap = JSON.stringify(capacidades);
+    redibujarRutasSuave();
+  }
+
+  // ---- Panel de alertas (arriba a la derecha) ----
+  var panelAlertas = document.createElement("div");
+  panelAlertas.style.cssText = "position:fixed;bottom:20px;left:10px;z-index:1100;max-width:270px;max-height:45vh;" +
+    "overflow:auto;background:#fff;border:1px solid #d93025;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
+    "font:13px Arial,sans-serif;display:none;";
+  panelAlertas.style.left = window.innerWidth >= 700 ? "300px" : "10px";
+  document.body.appendChild(panelAlertas);
+  var alertasPlegado = false;
+
+  function revisarAlertas() {
+    var lineas = [];
+
+    Object.keys(posiciones).forEach(function (nombre) {
+      var p = posiciones[nombre], a = p.datos || {};
+      if (p.minutos > SIN_SENAL_MIN) {
+        lineas.push("📡 " + nombre + ": sin señal hace " + Math.round(p.minutos) + " min");
+        return; // sin señal, lo demás ya no es confiable
+      }
+      if (typeof a.bateria === "number" && a.bateria <= BATERIA_MIN) {
+        lineas.push("🔋 " + nombre + ": batería al " + a.bateria + "%");
+      }
+      if (a.quieto_desde) {
+        var q = (Date.now() - a.quieto_desde) / 60000;
+        if (q >= QUIETO_MIN) { lineas.push("⏸ " + nombre + ": detenido hace " + Math.round(q) + " min"); }
+      }
+    });
+
+    var ahora = new Date();
+    rutasInfo.forEach(function (r) {
+      var venc = 0, por = 0;
+      r.items.forEach(function (it) {
+        if (estaEntregado(r, it)) { return; }
+        var ev = estadoVH(vhDe(it), ahora);
+        if (ev && ev.est === "vencida") { venc++; }
+        else if (ev && ev.est === "por") { por++; }
+      });
+      if (venc) { lineas.push("⛔ " + r.nombre + ": " + venc + " cliente(s) con horario vencido sin entregar"); }
+      if (por) { lineas.push("⏰ " + r.nombre + ": " + por + " cliente(s) vencen en menos de 1 h"); }
+      if (excede(r)) { lineas.push("⚠ " + r.nombre + ": pasa la capacidad (" + formatoPeso(pesoRuta(r)) + " kg)"); }
+    });
+
+    if (lineas.length === 0) { panelAlertas.style.display = "none"; return; }
+    panelAlertas.style.display = "block";
+    panelAlertas.innerHTML = "";
+    var cab = document.createElement("div");
+    cab.style.cssText = "padding:6px 10px;background:#d93025;color:#fff;font-weight:bold;cursor:pointer;";
+    cab.textContent = "⚠ " + lineas.length + " alerta(s) " + (alertasPlegado ? "▸" : "▾");
+    cab.onclick = function () { alertasPlegado = !alertasPlegado; revisarAlertas(); };
+    panelAlertas.appendChild(cab);
+    if (alertasPlegado) { return; }
+    lineas.forEach(function (l) {
+      var d = document.createElement("div");
+      d.style.cssText = "padding:5px 10px;border-top:1px solid #eee;";
+      d.textContent = l;
+      panelAlertas.appendChild(d);
+    });
+  }
+
+  // ---- Ranking: qué auxiliar llega primero a un cliente ----
+  var panelRank = document.createElement("div");
+  panelRank.style.cssText = "position:fixed;bottom:110px;right:10px;z-index:1100;width:260px;max-height:45vh;overflow:auto;" +
+    "background:#fff;border:1px solid #1a73e8;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
+    "font:13px Arial,sans-serif;display:none;";
+  document.body.appendChild(panelRank);
+
+  function rankingAuxiliares(latlng, nombreCliente) {
+    var ll = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+    var nombres = Object.keys(posiciones);
+    panelRank.style.display = "block";
+    panelRank.innerHTML = "";
+    var cab = document.createElement("div");
+    cab.style.cssText = "padding:6px 10px;background:#1a73e8;color:#fff;font-weight:bold;display:flex;gap:8px;";
+    var tit = document.createElement("span");
+    tit.style.flex = "1";
+    tit.textContent = "Llega primero a: " + (nombreCliente || "el punto marcado");
+    var x = document.createElement("span");
+    x.textContent = "✕";
+    x.style.cursor = "pointer";
+    x.onclick = function () { panelRank.style.display = "none"; };
+    cab.appendChild(tit);
+    cab.appendChild(x);
+    panelRank.appendChild(cab);
+
+    var cuerpo = document.createElement("div");
+    cuerpo.style.padding = "6px 10px";
+    cuerpo.textContent = nombres.length ? "Calculando..." : "No hay auxiliares con ubicación.";
+    panelRank.appendChild(cuerpo);
+    if (nombres.length === 0) { return; }
+
+    var coords = nombres.map(function (n) { return posiciones[n].pos[1] + "," + posiciones[n].pos[0]; });
+    coords.push(ll.lng + "," + ll.lat);
+    var fuentes = nombres.map(function (n, i) { return i; }).join(";");
+    var url = "https://router.project-osrm.org/table/v1/driving/" + coords.join(";") +
+      "?sources=" + fuentes + "&destinations=" + nombres.length + "&annotations=duration,distance";
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.durations) { throw new Error("sin datos"); }
+        var filas = nombres.map(function (n, i) {
+          var seg = d.durations[i][0];
+          var met = d.distances ? d.distances[i][0] : null;
+          return { nombre: n, min: seg === null ? null : Math.max(1, Math.round(seg / 60)),
+                   km: met === null || met === undefined ? null : (met / 1000).toFixed(1),
+                   viejo: posiciones[n].minutos > SIN_SENAL_MIN, edad: Math.round(posiciones[n].minutos) };
+        });
+        filas.sort(function (a, b) {
+          if (a.min === null) { return 1; }
+          if (b.min === null) { return -1; }
+          return a.min - b.min;
+        });
+        cuerpo.innerHTML = "";
+        filas.forEach(function (f, i) {
+          var fila = document.createElement("div");
+          fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;" + (f.viejo ? "color:#888;" : "");
+          fila.textContent = (i + 1) + ". " + f.nombre + " — " +
+            (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
+            (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
+          if (i === 0 && !f.viejo) { fila.style.fontWeight = "bold"; }
+          cuerpo.appendChild(fila);
+        });
+      })
+      .catch(function () { cuerpo.textContent = "No pude calcular los tiempos. Inténtalo de nuevo."; });
+  }
+  // =====================================================================
+
   // ---------- Lista de rutas desplegable (barra lateral) ----------
   function bloqueRuta(r) {
     var bloque = document.createElement("div");
@@ -879,7 +1188,8 @@
 
     var cant = document.createElement("span");
     cant.className = "cant";
-    cant.textContent = "(" + r.guias + ")";
+    cant.textContent = textoCantidadRuta(r);
+    if (excede(r)) { cant.style.color = "#d93025"; cant.style.fontWeight = "bold"; }
 
     fila.appendChild(flecha);
     fila.appendChild(caja);
@@ -906,7 +1216,10 @@
       bCopiar.textContent = "📋 Copiar enlace";
       var bCSV = document.createElement("button");
       bCSV.textContent = "⬇ CSV (My Maps)";
-      [bAbrir, bCopiar, bCSV].forEach(function (b) {
+      var bCap = document.createElement("button");
+      bCap.textContent = "⚖ Capacidad";
+      bCap.onclick = function () { pedirCapacidad(r); };
+      [bAbrir, bCopiar, bCSV, bCap].forEach(function (b) {
         b.style.cssText = "flex:1 1 45%;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
       });
       bAbrir.onclick = function () {
@@ -933,6 +1246,7 @@
       acciones.appendChild(bAbrir);
       acciones.appendChild(bCopiar);
       acciones.appendChild(bCSV);
+      acciones.appendChild(bCap);
       bloque.appendChild(acciones);
 
       r.items.forEach(function (it) {
@@ -943,7 +1257,9 @@
         punto.style.background = r.color;
         var n = document.createElement("span");
         n.className = "nom";
-        n.textContent = it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
+        var mc = marcaCliente(r, it);
+        n.textContent = mc.icono + it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
+        if (mc.color) { n.style.color = mc.color; }
         n.title = n.textContent;
         cf.appendChild(punto);
         cf.appendChild(n);
@@ -1091,7 +1407,7 @@
       g.n++;
       g.guias += rg.guias;
       g.puntos.push([rg.lat, rg.lng]);
-      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: camposLink, raw: rg.raw, guias: rg.guias, pesos: rg.pesos });
+      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: camposLink, raw: rg.raw, guias: rg.guias, pesos: rg.pesos, peso: rg.pesoSuma });
       todos.push([rg.lat, rg.lng]);
     });
 
@@ -1106,6 +1422,8 @@
     });
     dibujarRutas();
     refrescarBusqueda();
+    firmaEntregas = "";
+    traerEntregas();
 
     mapa.fitBounds(todos, { padding: [40, 40] });
 
@@ -1230,6 +1548,9 @@
 
         resaltarSeleccion();
         dibujarAux();
+        traerEntregas();
+        traerCapacidades();
+        revisarAlertas();
 
         barra.textContent = "Auxiliares: " + puntos.length +
           "  |  Actualizado: " + new Date().toLocaleTimeString();
@@ -1275,4 +1596,4 @@
   setInterval(actualizar, 5000);
 </script>
 </body>
-</html
+</html>
