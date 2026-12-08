@@ -3,114 +3,1833 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Enviar mi ubicación</title>
+<title>Rastreo de auxiliares</title>
+<link rel="icon" type="image/png" href="icono.png">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  body { font-family: Arial, sans-serif; max-width: 420px; margin: 30px auto; padding: 0 16px; text-align: center; }
-  input, button { font-size: 20px; padding: 14px; width: 100%; box-sizing: border-box; margin-top: 12px; }
-  button { background: #1a73e8; color: white; border: none; border-radius: 8px; }
-  button.stop { background: #d93025; }
-  #estado { margin-top: 20px; font-size: 18px; }
+  html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
+  #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; white-space: nowrap; overflow: hidden; }
+  #panel.oculto { display: none; }
+  #btnPanel, #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
+  #mapa { height: calc(100% - 44px); }
+  .etiqueta { font-weight: bold; font-size: 13px; }
+  .etqCliente { display: none; background: rgba(255,255,255,0.93); border: none; font-weight: bold; font-size: 11px;
+                max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; }
+  .zoomCerca .etqCliente { display: block; }
+
+  #lateral { position: absolute; top: 44px; left: 0; bottom: 0; width: 280px; max-width: 85%;
+             background: white; z-index: 1100; overflow-y: auto; box-sizing: border-box;
+             padding: 6px 12px 20px 12px; box-shadow: 2px 0 8px rgba(0,0,0,0.3); }
+  #lateral.oculto { display: none; }
+  #lateral h3 { font-size: 12px; letter-spacing: 0.6px; color: #5f6368; margin: 14px 0 4px 0; }
+  .fila { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+  .fila:hover { background: #f1f3f4; }
+  .fila.sel { background: #e8f0fe; }
+  .pto { width: 13px; height: 13px; border-radius: 50%; flex: none; border: 2px solid white; box-shadow: 0 0 0 1px #bbb; }
+  .nom { font-size: 15px; font-weight: bold; color: #202124; }
+  .sub { font-size: 12px; color: #777; }
+  .vacio { font-size: 13px; color: #888; padding: 6px; }
+  .cant { color: #888; font-size: 13px; margin-left: 4px; }
+  .fila input { margin: 0; width: 17px; height: 17px; flex: none; }
+  .pinmini { flex: none; display: inline-block; }
+  .flecha { width: 14px; color: #5f6368; font-size: 12px; flex: none; text-align: center; }
+  .cliente { padding: 5px 6px 5px 40px; gap: 8px; }
+  .cliente .nom { font-size: 13px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .minipto { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+
+  #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
+           background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+  #panel select, #panel button, .btnArchivo { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
+  #panel button { background: #1a73e8; color: white; border: none; border-radius: 6px; }
+  .btnArchivo { display: block; text-align: center; background: #5f6368; color: white; border-radius: 6px; cursor: pointer; }
+  #ayuda { font-size: 13px; color: #555; }
+  #resultado { margin-top: 10px; font-size: 16px; font-weight: bold; color: #188038; }
+  .pin { background: none; border: none; }
+  .ficha-titulo { font-weight: bold; font-size: 15px; margin-bottom: 6px; line-height: 1.25; }
+  .ficha-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
+  .ficha-etq { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.4px; }
+  .ficha-val { font-size: 14px; margin-bottom: 7px; line-height: 1.3; }
+
+  .accionesRuta { padding: 6px 8px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .lblVeh { font-size: 11px; color: #5f6368; letter-spacing: 0.4px; text-transform: uppercase; }
+  .selVeh { width: 100%; font-size: 14px; padding: 8px; border: 1px solid #dadce0; border-radius: 8px; background: #fff; box-sizing: border-box; }
+  .avisoCap { font-size: 12px; color: #d93025; line-height: 1.3; }
+  .filaBtnRuta { display: flex; gap: 8px; margin-top: 2px; }
+  .btnRuta { flex: 1; font-size: 13px; font-weight: bold; padding: 9px 6px; border-radius: 8px; border: 1px solid #1a73e8;
+             background: #1a73e8; color: #fff; cursor: pointer; white-space: nowrap; }
+  .btnRuta:hover { background: #1765cc; }
+  .btnRuta.sec { background: #fff; color: #1a73e8; }
+  .btnRuta.sec:hover { background: #e8f0fe; }
+
+  .tblFlota { width: 100%; border-collapse: collapse; font: 14px Arial, sans-serif; }
+  .tblFlota th { background: #f1f3f4; color: #5f6368; font-size: 12px; text-align: left; padding: 7px 8px; border: 1px solid #dadce0; position: sticky; top: 0; }
+  .tblFlota td { border: 1px solid #dadce0; padding: 0; }
+  .tblFlota td.nfila { width: 30px; text-align: center; background: #f8f9fa; color: #80868b; font-size: 12px; }
+  .tblFlota input { width: 100%; box-sizing: border-box; border: none; padding: 9px 8px; font: 14px Arial, sans-serif; background: transparent; outline: none; }
+  .tblFlota input:focus { box-shadow: inset 0 0 0 2px #1a73e8; }
+  .tblFlota input.kg { text-align: right; }
+  .tblFlota input.mal { background: #fce8e6; }
+  .tblFlota td.quitar { width: 34px; text-align: center; }
+  .tblFlota td.quitar button { border: none; background: none; color: #80868b; cursor: pointer; font-size: 15px; padding: 6px 8px; }
+  .tblFlota td.quitar button:hover { color: #d93025; }
 </style>
 </head>
 <body>
-  <h2>Enviar mi ubicación</h2>
-  <input id="nombre" placeholder="Escribe tu nombre">
-  <button id="boton">INICIAR</button>
-  <div id="estado">Listo para empezar.</div>
+  <div id="barra"><button id="btnLateral">☰ Lista</button><button id="btnPanel">⚙ Panel</button><span id="barraTexto">Cargando...</span></div>
+  <div id="mapa"></div>
+
+  <div id="lateral">
+    <h3>BUSCAR CLIENTE</h3>
+    <input id="txtBuscarCliente" placeholder="Nombre o dirección..." autocomplete="off"
+           style="width:100%;font-size:15px;padding:8px;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;">
+    <div id="resBusqueda"></div>
+    <h3>AUXILIARES</h3>
+    <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
+    <h3>RUTAS</h3>
+    <div style="padding:0 6px 4px 6px;"><a href="https://www.google.com/maps/d/" target="_blank" style="font-size:12px;color:#1a73e8;">Abrir Google My Maps ↗</a></div>
+    <div style="padding:0 6px 4px 6px;"><a href="#" id="lnkFlota" style="font-size:12px;color:#1a73e8;">🚚 Administrar flota (placas)</a></div>
+    <div id="listaRutas"><div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div></div>
+  </div>
+
+  <div id="panel">
+    <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (CSV o KML)</label>
+    <input type="file" id="archivoKML" style="display:none">
+    <button id="btnOlvidar" style="background:#fff;color:#5f6368;border:1px solid #bbb;font-size:13px;padding:5px;">Olvidar clientes guardados</button>
+    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Luego elige un auxiliar y pulsa Calcular.</div>
+    <input id="txtDireccion" placeholder="Dirección del cliente" style="width:100%;font-size:16px;padding:8px;margin-top:8px;box-sizing:border-box;">
+    <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
+    <select id="selAux"></select>
+    <button id="btnCalc">Calcular minutos</button>
+    <button id="btnGoogle" style="background:#188038;">🧭 Ver en Google Maps (con tráfico)</button>
+    <div id="resultado"></div>
+  </div>
 
 <script>
-  // Dirección de tu base de datos (la libreta de Firebase)
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
 
-  var vigilante = null;
-  var pantalla = null;
-  var bateria = null;          // porcentaje, si el celular lo permite
-  var anterior = null;         // última posición donde estuvo "en movimiento"
-  var quietoDesde = null;      // desde cuándo está en el mismo sitio
-  var nombreInput = document.getElementById("nombre");
-  var boton = document.getElementById("boton");
-  var estado = document.getElementById("estado");
+  var mapa = L.map("mapa", { zoomControl: false }).setView([-12.05, -77.04], 11);
+  L.control.zoom({ position: "bottomright" }).addTo(mapa);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap"
+  }).addTo(mapa);
 
-  // Si el enlace trae ?nombre=Juan, lo escribe solo
-  var params = new URLSearchParams(location.search);
-  if (params.get("nombre")) { nombreInput.value = params.get("nombre"); }
+  // Capa propia para que los auxiliares se dibujen encima de los pines de clientes
+  mapa.createPane("panelAux");
+  mapa.getPane("panelAux").style.zIndex = 620;
 
-  // Batería (funciona en Chrome para Android; si no, simplemente no se envía)
-  try {
-    if (navigator.getBattery) {
-      navigator.getBattery().then(function (b) {
-        function leer() { bateria = Math.round(b.level * 100); }
-        leer();
-        b.addEventListener("levelchange", leer);
-      });
-    }
-  } catch (e) {}
+  // Los nombres de los clientes aparecen solo al acercar el mapa (zoom 14 o más)
+  var ZOOM_NOMBRES = 14;
+  function revisarZoomNombres() {
+    mapa.getContainer().classList.toggle("zoomCerca", mapa.getZoom() >= ZOOM_NOMBRES);
+  }
+  mapa.on("zoomend", revisarZoomNombres);
+  revisarZoomNombres();
 
-  // Distancia en metros entre dos puntos
-  function metros(lat1, lng1, lat2, lng2) {
-    var R = 6371000, rad = Math.PI / 180;
-    var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
-    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  var marcadores = {};
+  var posiciones = {};
+  var primeraVez = true;
+  var listaActual = "";
+  var barra = document.getElementById("barraTexto");
+  var selAux = document.getElementById("selAux");
+  var resultado = document.getElementById("resultado");
+  var lateral = document.getElementById("lateral");
+
+  var clientePunto = null;
+  var clienteNombre = "";
+  var clienteMarcador = null;
+  var rutaLinea = null;
+
+  var panelCaja = document.getElementById("panel");
+  if (window.innerWidth < 700) {
+    lateral.classList.add("oculto");
+    panelCaja.classList.add("oculto");
+  }
+  document.getElementById("btnLateral").onclick = function () {
+    lateral.classList.toggle("oculto");
+    if (window.innerWidth < 700 && !lateral.classList.contains("oculto")) { panelCaja.classList.add("oculto"); }
+  };
+  document.getElementById("btnPanel").onclick = function () {
+    panelCaja.classList.toggle("oculto");
+    if (window.innerWidth < 700 && !panelCaja.classList.contains("oculto")) { lateral.classList.add("oculto"); }
+  };
+
+  function colorPorEdad(minutos) {
+    if (minutos < 2) return "#188038";
+    if (minutos < 10) return "#f9ab00";
+    return "#80868b";
   }
 
-  function enviar(pos) {
-    var nombre = nombreInput.value.trim();
-    var lat = pos.coords.latitude, lng = pos.coords.longitude;
-    var ahora = Date.now();
+  function hace(min) {
+    if (min < 2) { return "en línea"; }
+    if (min < 60) { return "hace " + Math.round(min) + " min"; }
+    var h = Math.floor(min / 60);
+    if (h < 24) { return "hace " + h + " h " + Math.round(min % 60) + " min"; }
+    return "hace " + Math.floor(h / 24) + " d";
+  }
 
-    // Si se movió más de 40 m, reinicia el contador de "detenido"
-    if (!anterior || metros(anterior.lat, anterior.lng, lat, lng) > 40) {
-      anterior = { lat: lat, lng: lng };
-      quietoDesde = ahora;
-    }
-
-    var datos = {
-      nombre: nombre,
-      lat: lat,
-      lng: lng,
-      hora: ahora,
-      quieto_desde: quietoDesde
-    };
-    if (bateria !== null) { datos.bateria = bateria; }
-
-    fetch(BASE + "/auxiliares/" + encodeURIComponent(nombre) + ".json", {
-      method: "PUT",
-      body: JSON.stringify(datos)
-    }).then(function () {
-      estado.textContent = "✅ Enviando ubicación (" + new Date().toLocaleTimeString() + ")";
-    }).catch(function () {
-      estado.textContent = "⚠️ Sin internet, reintentando...";
+  // ---------- Lista de auxiliares (barra lateral) ----------
+  function resaltarSeleccion() {
+    Object.keys(marcadores).forEach(function (n) {
+      var sel = (n === selAux.value);
+      marcadores[n].setStyle({ color: sel ? "#1a73e8" : "white", weight: sel ? 4 : 2 });
     });
   }
 
-  function errorGPS(e) {
-    estado.textContent = "⚠️ No puedo obtener el GPS. Revisa que el permiso de ubicación esté activado.";
+  function seleccionarAux(nombre, volar) {
+    selAux.value = nombre;
+    resaltarSeleccion();
+    dibujarAux();
+    if (volar && posiciones[nombre]) {
+      mapa.flyTo(posiciones[nombre].pos, Math.max(mapa.getZoom(), 15));
+    }
   }
 
-  async function iniciar() {
-    if (!nombreInput.value.trim()) { estado.textContent = "Primero escribe tu nombre."; return; }
-    anterior = null;
-    quietoDesde = null;
-    vigilante = navigator.geolocation.watchPosition(enviar, errorGPS,
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
-    try { pantalla = await navigator.wakeLock.request("screen"); } catch (e) {}
-    boton.textContent = "DETENER";
-    boton.className = "stop";
-    estado.textContent = "Buscando señal GPS...";
+  var detallesAbiertos = {};
+
+  // Otros nombres que usan el mismo dispositivo (mismo ID), para detectar cambios de nombre
+  function duplicadosDe(n) {
+    var d = posiciones[n] && posiciones[n].datos;
+    if (!d || d.id === undefined || d.id === null || d.id === "") { return []; }
+    return Object.keys(posiciones).filter(function (m) {
+      var o = posiciones[m].datos;
+      return m !== n && o && String(o.id) === String(d.id);
+    });
   }
 
-  function detener() {
-    navigator.geolocation.clearWatch(vigilante);
-    vigilante = null;
-    if (pantalla) { pantalla.release(); pantalla = null; }
-    boton.textContent = "INICIAR";
-    boton.className = "";
-    estado.textContent = "Detenido.";
+  function lineaDetalle(cont, etiqueta, valor) {
+    var f = document.createElement("div");
+    var e = document.createElement("b");
+    e.textContent = etiqueta + ": ";
+    f.appendChild(e);
+    f.appendChild(document.createTextNode(valor === undefined || valor === null || valor === "" ? "no disponible" : valor));
+    cont.appendChild(f);
   }
 
-  boton.onclick = function () { vigilante === null ? iniciar() : detener(); };
+  function dibujarAux() {
+    var cont = document.getElementById("listaAux");
+    var nombres = Object.keys(posiciones).sort();
+    cont.innerHTML = "";
+    if (nombres.length === 0) {
+      cont.innerHTML = '<div class="vacio">Esperando ubicaciones...</div>';
+      return;
+    }
+    nombres.forEach(function (n) {
+      var info = posiciones[n];
+      var fila = document.createElement("div");
+      fila.className = "fila" + (n === selAux.value ? " sel" : "");
+
+      var pto = document.createElement("span");
+      pto.className = "pto";
+      pto.style.background = colorPorEdad(info.minutos);
+
+      var caja = document.createElement("div");
+      var nom = document.createElement("div");
+      nom.className = "nom";
+      nom.textContent = n;
+      var sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = hace(info.minutos);
+      caja.appendChild(nom);
+      caja.appendChild(sub);
+
+      var otros = duplicadosDe(n);
+      if (otros.length > 0) { nom.textContent = n + " ⚠️"; }
+
+      var flechaAux = document.createElement("span");
+      flechaAux.textContent = detallesAbiertos[n] ? "▾" : "▸";
+      flechaAux.title = "Ver detalles";
+      flechaAux.style.cssText = "margin-left:auto;padding:4px 8px;color:#5f6368;font-size:13px;";
+      flechaAux.onclick = function (e) {
+        e.stopPropagation();
+        detallesAbiertos[n] = !detallesAbiertos[n];
+        dibujarAux();
+      };
+
+      fila.appendChild(pto);
+      fila.appendChild(caja);
+      fila.appendChild(flechaAux);
+      fila.onclick = function () {
+        seleccionarAux(n, true);
+        if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+      };
+      cont.appendChild(fila);
+
+      if (detallesAbiertos[n]) {
+        var d = info.datos || {};
+        var det = document.createElement("div");
+        det.style.cssText = "margin:0 6px 6px 36px;padding:6px 8px;background:#f8f9fa;border-radius:6px;font-size:12px;color:#444;line-height:1.6;word-break:break-all;";
+        lineaDetalle(det, "ID del dispositivo", d.id);
+        lineaDetalle(det, "IP", d.ip);
+        var bat = d.bateria !== undefined ? d.bateria : d.batt;
+        lineaDetalle(det, "Batería", (bat === undefined || bat === null || bat === "") ? "" : bat + "%");
+        lineaDetalle(det, "Última señal", d.hora ? new Date(d.hora).toLocaleString() : "");
+        if (otros.length > 0) {
+          var aviso = document.createElement("div");
+          aviso.style.cssText = "margin-top:4px;color:#b06000;font-weight:bold;";
+          aviso.textContent = "⚠️ Este mismo dispositivo también aparece como: " + otros.join(", ");
+          det.appendChild(aviso);
+        }
+        cont.appendChild(det);
+      }
+    });
+  }
+
+  selAux.onchange = function () { resaltarSeleccion(); dibujarAux(); };
+
+  // ---------- Marcar al cliente (anillo rojo) ----------
+  function ponerCliente(latlng, nombre) {
+    rankingAuxiliares(latlng, nombre);
+    clientePunto = latlng;
+    clienteNombre = nombre || "";
+    var etiqueta = clienteNombre ? "Cliente: " + clienteNombre : "Cliente";
+    if (clienteMarcador) {
+      clienteMarcador.setLatLng(latlng);
+      clienteMarcador.setTooltipContent(etiqueta);
+    } else {
+      clienteMarcador = L.circleMarker(latlng, {
+        radius: 14, color: "#d93025", weight: 4, fillColor: "#d93025", fillOpacity: 0.15,
+        bubblingMouseEvents: false, interactive: false
+      }).addTo(mapa);
+      clienteMarcador.bindTooltip(etiqueta, {
+        permanent: true, direction: "bottom", offset: [0, 4], className: "etiqueta"
+      });
+    }
+    resultado.style.color = "#188038";
+    resultado.textContent = "Cliente marcado. Elige un auxiliar y pulsa Calcular.";
+  }
+
+  mapa.on("click", function (e) { ponerCliente(e.latlng, ""); });
+
+  // ---------- Buscar una dirección escrita ----------
+  function buscarDireccion() {
+    var texto = document.getElementById("txtDireccion").value.trim();
+    if (!texto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Escribe una dirección primero.";
+      return;
+    }
+    resultado.style.color = "#555";
+    resultado.textContent = "Buscando...";
+
+    var base = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pe&q=" +
+      encodeURIComponent(texto + ", Lima");
+    var caja = "&viewbox=-77.20,-11.75,-76.75,-12.50&bounded=1";
+
+    fetch(base + caja)
+      .then(function (r) { return r.json(); })
+      .then(function (lista) {
+        if (lista && lista.length > 0) { return lista; }
+        return fetch(base).then(function (r) { return r.json(); });
+      })
+      .then(function (lista) {
+        if (!lista || lista.length === 0) {
+          resultado.style.color = "#d93025";
+          resultado.textContent = "No encontré esa dirección. Prueba con menos datos (calle y distrito) o marca el punto en el mapa.";
+          return;
+        }
+        var punto = L.latLng(parseFloat(lista[0].lat), parseFloat(lista[0].lon));
+        mapa.setView(punto, 17);
+        ponerCliente(punto, texto);
+        resultado.style.color = "#188038";
+        resultado.textContent = "Dirección ubicada. Si el punto no es exacto, haz clic en el lugar correcto del mapa.";
+      })
+      .catch(function () {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No se pudo buscar. Revisa tu internet e intenta de nuevo.";
+      });
+  }
+
+  document.getElementById("btnBuscar").onclick = buscarDireccion;
+  document.getElementById("txtDireccion").onkeydown = function (e) {
+    if (e.key === "Enter") { buscarDireccion(); }
+  };
+
+  // ---------- Calcular minutos con OSRM ----------
+  document.getElementById("btnCalc").onclick = function () {
+    var nombre = selAux.value;
+    if (!clientePunto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Primero marca al cliente en el mapa.";
+      return;
+    }
+    if (!nombre || !posiciones[nombre]) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No hay ningún auxiliar seleccionado.";
+      return;
+    }
+    var p = posiciones[nombre];
+    resultado.style.color = "#555";
+    resultado.textContent = "Calculando...";
+
+    var url = "https://router.project-osrm.org/route/v1/driving/" +
+      p.pos[1] + "," + p.pos[0] + ";" +
+      clientePunto.lng + "," + clientePunto.lat +
+      "?overview=full&geometries=geojson";
+
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.routes || data.routes.length === 0) {
+          resultado.style.color = "#d93025";
+          resultado.textContent = "No encontré una ruta hacia ese punto. Prueba marcando sobre una calle.";
+          return;
+        }
+        var ruta = data.routes[0];
+        var minutos = Math.round(ruta.duration / 60);
+        var km = (ruta.distance / 1000).toFixed(1);
+        var texto = (minutos < 1) ? "menos de 1 minuto" : "unos " + minutos + " min";
+        resultado.style.color = "#188038";
+        resultado.textContent = nombre + " llega en " + texto + " (" + km + " km)";
+        if (clienteNombre) { resultado.textContent += " a " + clienteNombre; }
+        if (p.minutos >= 10) {
+          resultado.textContent += " ⚠️ Su señal GPS es de hace " + Math.round(p.minutos) + " min.";
+        }
+
+        if (rutaLinea) { mapa.removeLayer(rutaLinea); }
+        var coords = ruta.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+        rutaLinea = L.polyline(coords, { color: "#1a73e8", weight: 5, opacity: 0.8 }).addTo(mapa);
+      })
+      .catch(function () {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No se pudo calcular. Revisa tu internet e intenta de nuevo.";
+      });
+  };
+
+  // ---------- Abrir en Google Maps (tráfico real) desde el auxiliar elegido hasta el cliente ----------
+  document.getElementById("btnGoogle").onclick = function () {
+    if (!clientePunto) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "Primero marca al cliente en el mapa.";
+      return;
+    }
+    var p = posiciones[selAux.value];
+    window.open(urlNavegar(clientePunto.lat, clientePunto.lng, p ? p.pos : null), "_blank");
+  };
+
+  // ---------- Clientes desde un archivo CSV o KML (se lee en tu equipo, no se sube) ----------
+  var paleta = ["#9c27b0", "#00acc1", "#1a237e", "#f9a825", "#673ab7", "#2e7d32",
+                "#827717", "#689f38", "#6d4c41", "#e91e63", "#455a64", "#ff7043"];
+  // Colores parecidos a los de tu My Maps, según el número de ruta (para archivos CSV)
+  var COLORES_RUTA = { 1: "#9c27b0", 2: "#673ab7", 3: "#1a237e", 4: "#558b2f", 5: "#0b8043", 6: "#827717",
+                       7: "#f9a825", 8: "#0097a7", 9: "#4e342e", 10: "#ffea00", 11: "#7e57c2", 12: "#e91e63" };
+  var capasClientes = [];
+  var rutasInfo = [];
+
+  function colorRuta(ruta, indice) {
+    var m = String(ruta).match(/(\d+)/);
+    if (m && COLORES_RUTA[parseInt(m[1], 10)]) { return COLORES_RUTA[parseInt(m[1], 10)]; }
+    return paleta[indice % paleta.length];
+  }
+
+  function limpiar(s) {
+    return String(s || "").replace(/\s+/g, " ").trim();
+  }
+
+  function hijoTexto(el, etiqueta) {
+    for (var i = 0; i < el.childNodes.length; i++) {
+      if (el.childNodes[i].nodeName === etiqueta) { return el.childNodes[i].textContent.trim(); }
+    }
+    return "";
+  }
+
+  function colorDeEstilo(pm) {
+    var s = hijoTexto(pm, "styleUrl");
+    var re = /-([0-9A-Fa-f]{6})(?=-|$)/g;
+    var m, ultimo = null;
+    while ((m = re.exec(s)) !== null) { ultimo = m[1]; }
+    return ultimo ? "#" + ultimo : null;
+  }
+
+  function textoSobre(color) {
+    var r = parseInt(color.substr(1, 2), 16);
+    var g = parseInt(color.substr(3, 2), 16);
+    var b = parseInt(color.substr(5, 2), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
+  }
+
+  // Datos de un cliente en KML como pares [etiqueta, valor], sin vacíos
+  function camposCrudos(pm) {
+    var campos = [];
+    var datos = pm.getElementsByTagName("Data");
+    for (var i = 0; i < datos.length; i++) {
+      campos.push([datos[i].getAttribute("name"), hijoTexto(datos[i], "value")]);
+    }
+    if (campos.length === 0) {
+      var desc = hijoTexto(pm, "description");
+      if (desc) {
+        var doc = new DOMParser().parseFromString(desc.replace(/<br\s*\/?>/gi, "\n"), "text/html");
+        var filas = doc.querySelectorAll("tr");
+        for (var j = 0; j < filas.length; j++) {
+          var celdas = filas[j].querySelectorAll("td,th");
+          if (celdas.length >= 2) { campos.push([celdas[0].textContent, celdas[1].textContent]); }
+        }
+        if (campos.length === 0) {
+          (doc.body.textContent || "").split("\n").forEach(function (linea) {
+            var m = linea.match(/^\s*([^:]{1,30}):\s*(.+)$/);
+            if (m) { campos.push([m[1], m[2]]); }
+            else if (linea.trim()) { campos.push(["", linea]); }
+          });
+        }
+      }
+    }
+    var limpios = [];
+    campos.forEach(function (c) {
+      var k = limpiar(c[0]);
+      var v = limpiar(c[1]);
+      if (!v || /^[-\s]+$/.test(v)) { return; }
+      limpios.push([k, v]);
+    });
+    return limpios;
+  }
+
+  // ----- Lector de CSV (acepta comillas, comas dentro de comillas y separador ; o ,) -----
+  function parseCSV(texto) {
+    var primera = texto.split(/\r?\n/)[0] || "";
+    var delim = (primera.split(";").length > primera.split(",").length) ? ";" : ",";
+    var filas = [], fila = [], campo = "", comillas = false;
+    for (var i = 0; i < texto.length; i++) {
+      var c = texto.charAt(i);
+      if (comillas) {
+        if (c === '"') {
+          if (texto.charAt(i + 1) === '"') { campo += '"'; i++; } else { comillas = false; }
+        } else { campo += c; }
+      } else if (c === '"') {
+        comillas = true;
+      } else if (c === delim) {
+        fila.push(campo); campo = "";
+      } else if (c === "\n" || c === "\r") {
+        if (c === "\r" && texto.charAt(i + 1) === "\n") { i++; }
+        fila.push(campo); campo = "";
+        if (fila.length > 1 || fila[0] !== "") { filas.push(fila); }
+        fila = [];
+      } else { campo += c; }
+    }
+    fila.push(campo);
+    if (fila.length > 1 || fila[0] !== "") { filas.push(fila); }
+    return filas;
+  }
+
+  function normalizar(s) {
+    return limpiar(s).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  // Convierte un CSV en una lista de clientes
+  function registrosDeCSV(texto) {
+    var filas = parseCSV(texto);
+    if (filas.length < 2) { return []; }
+    var titulos = filas[0].map(function (h) { return limpiar(h); });
+    var cab = titulos.map(normalizar);
+    var iNom = cab.indexOf("CLIENTE");
+    var iLat = cab.indexOf("LATITUD");
+    var iLng = cab.indexOf("LONGITUD");
+    var iRuta = cab.indexOf("RUTA");
+    if (iLat < 0 || iLng < 0) { return []; }
+
+    var registros = [];
+    for (var r = 1; r < filas.length; r++) {
+      var f = filas[r];
+      var lat = parseFloat(String(f[iLat] || "").replace(",", "."));
+      var lng = parseFloat(String(f[iLng] || "").replace(",", "."));
+      if (isNaN(lat) || isNaN(lng)) { continue; }
+
+      var raw = {};
+      var campos = [];
+      cab.forEach(function (h, j) {
+        var v = limpiar(f[j]);
+        raw[h] = v;
+        if (j === iNom || j === iLat || j === iLng || j === iRuta) { return; }
+        if (!v || /^[-\s]+$/.test(v)) { return; }
+        if (h === "VH" && v === "0") { return; }
+        campos.push([titulos[j], v]);
+      });
+      registros.push({
+        nombre: iNom >= 0 && limpiar(f[iNom]) ? limpiar(f[iNom]) : "(sin nombre)",
+        lat: lat, lng: lng,
+        ruta: iRuta >= 0 ? limpiar(f[iRuta]) : "",
+        campos: campos, raw: raw, color: null
+      });
+    }
+    return registros;
+  }
+
+  // Convierte un KML en una lista de clientes
+  function registrosDeKML(xml) {
+    var registros = [];
+    var placemarks = xml.getElementsByTagName("Placemark");
+    for (var i = 0; i < placemarks.length; i++) {
+      var pm = placemarks[i];
+      if (pm.getElementsByTagName("Point").length === 0) { continue; }
+      var coordEl = pm.getElementsByTagName("coordinates")[0];
+      if (!coordEl) { continue; }
+      var partes = coordEl.textContent.trim().split(",");
+      var lng = parseFloat(partes[0]);
+      var lat = parseFloat(partes[1]);
+      if (isNaN(lat) || isNaN(lng)) { continue; }
+
+      var nombrePm = hijoTexto(pm, "name");
+      var crudos = camposCrudos(pm);
+
+      // El cliente puede venir como dato "CLIENTE" (My Maps usa otra columna como título del punto)
+      var cliente = "";
+      crudos.forEach(function (c) {
+        if (!cliente && normalizar(c[0]) === "CLIENTE") { cliente = c[1]; }
+      });
+      var nombre = cliente || nombrePm || "(sin nombre)";
+
+      var ruta = "";
+      crudos.forEach(function (c) {
+        if (!ruta && normalizar(c[0]) === "RUTA") { ruta = c[1]; }
+      });
+      // Si la ruta no viene como dato, My Maps la deja como título del punto (ej. "RUTA 3")
+      if (!ruta && cliente && nombrePm && normalizar(nombrePm) !== normalizar(cliente)) { ruta = nombrePm; }
+      if (!ruta) {
+        var padre = pm.parentNode;
+        while (padre && padre.nodeName !== "Folder") { padre = padre.parentNode; }
+        ruta = padre ? hijoTexto(padre, "name") : "";
+      }
+
+      var raw = {};
+      crudos.forEach(function (c) { raw[normalizar(c[0])] = c[1]; });
+      var campos = crudos.filter(function (c) {
+        var k = normalizar(c[0]);
+        return k !== "RUTA" && k !== "CLIENTE" && k !== "LATITUD" && k !== "LONGITUD" &&
+               c[1] !== nombre && c[1] !== ruta && !(k === "VH" && c[1] === "0");
+      });
+      registros.push({
+        nombre: nombre, lat: lat, lng: lng, ruta: ruta,
+        campos: campos, raw: raw, color: colorDeEstilo(pm)
+      });
+    }
+    return registros;
+  }
+
+  function urlNavegar(lat, lng, origen) {
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + lat + "," + lng;
+    if (origen) { url += "&origin=" + origen[0] + "," + origen[1]; }
+    return url;
+  }
+
+  var popupAbierto = null;
+  mapa.on("popupopen", function (e) { popupAbierto = e.popup; });
+
+  function armarPopup(nombre, ruta, color, campos, lat, lng, detalle) {
+    var div = document.createElement("div");
+
+    var t = document.createElement("div");
+    t.className = "ficha-titulo";
+    t.textContent = nombre;
+    div.appendChild(t);
+
+    var pill = document.createElement("span");
+    pill.className = "ficha-ruta";
+    pill.style.background = color;
+    pill.style.color = textoSobre(color);
+    pill.textContent = ruta;
+    div.appendChild(pill);
+
+    campos.forEach(function (c) {
+      if (c[0]) {
+        var e = document.createElement("div");
+        e.className = "ficha-etq";
+        e.textContent = c[0];
+        div.appendChild(e);
+      }
+      var v = document.createElement("div");
+      v.className = "ficha-val";
+      v.textContent = c[1];
+      div.appendChild(v);
+    });
+
+    if (detalle && detalle.length > 0) {
+      var det = document.createElement("details");
+      det.style.cssText = "margin:0 0 8px 0;";
+      var sm = document.createElement("summary");
+      sm.textContent = "Ver detalle por guía";
+      sm.style.cssText = "cursor:pointer;font-size:13px;color:#1a73e8;font-weight:bold;";
+      det.appendChild(sm);
+      detalle.forEach(function (tx) {
+        var f = document.createElement("div");
+        f.style.cssText = "font-size:13px;padding:3px 0 0 10px;";
+        f.textContent = tx;
+        det.appendChild(f);
+      });
+      det.addEventListener("toggle", function () { if (popupAbierto) { popupAbierto.update(); } });
+      div.appendChild(det);
+    }
+
+    var nav = document.createElement("button");
+    nav.textContent = "🧭 Navegar en Google Maps";
+    nav.style.cssText = "width:100%;margin-top:6px;padding:9px;font-size:14px;border:none;border-radius:8px;background:#1a73e8;color:white;cursor:pointer;";
+    nav.onclick = function () { window.open(urlNavegar(lat, lng), "_blank"); };
+    div.appendChild(nav);
+    return div;
+  }
+
+  function svgPin(color, ancho, alto) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + ancho + '" height="' + alto + '" viewBox="0 0 28 38">' +
+      '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" ' +
+      'fill="' + color + '" stroke="white" stroke-width="2"/>' +
+      '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
+  }
+
+  function iconoPin(color, guias) {
+    var globo = (guias > 1)
+      ? '<span style="position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;line-height:16px;padding:0 1px;border-radius:10px;background:#d93025;color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + guias + '</span>'
+      : "";
+    return L.divIcon({
+      className: "pin", html: svgPin(color, 28, 38) + globo,
+      iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32]
+    });
+  }
+
+  function crearMarcadorCliente(lat, lng, color, nombre, ruta, campos, grupo, guias, detalle) {
+    var m = L.marker([lat, lng], { icon: iconoPin(color, guias) });
+    m.bindPopup(armarPopup(nombre, ruta, color, campos, lat, lng, detalle), { maxWidth: 280, minWidth: 200 });
+    m.bindTooltip(nombre + (guias > 1 ? " (" + guias + " guías)" : ""), { permanent: true, direction: "right", offset: [10, -18], className: "etqCliente" });
+    m.on("click", function () { ponerCliente(m.getLatLng(), nombre); });
+    m.addTo(grupo);
+    return m;
+  }
+
+  // ---------- Descargar el CSV de una ruta (mismas columnas que tu archivo) ----------
+  function descargarCSVRuta(r) {
+    var encabezado = ["CLIENTE", "DIRECCION", "LATITUD", "LONGITUD", "RUTA", "VH", "CONTACTO", "PESO"];
+    function celda(v) {
+      v = String(v === null || v === undefined ? "" : v);
+      return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    var lineas = [encabezado.join(",")];
+    r.items.forEach(function (it) {
+      var rw = it.raw || {};
+      for (var k = 0; k < (it.guias || 1); k++) {
+        lineas.push([it.nombre, rw["DIRECCION"] || "", it.latlng.lat, it.latlng.lng,
+                     r.nombre, rw["VH"] || "", rw["CONTACTO"] || "",
+                     (it.pesos && it.pesos[k] !== undefined) ? it.pesos[k] : ""].map(celda).join(","));
+      }
+    });
+    var d = new Date();
+    var fecha = ("0" + d.getDate()).slice(-2) + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + d.getFullYear();
+    var nombreArchivo = r.nombre.replace(/[^A-Za-z0-9]+/g, "_") + "_" + fecha + ".csv";
+    var blob = new Blob(["\uFEFF" + lineas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+  }
+
+  // ---------- Enlace a la página de la ruta (los datos viajan dentro del enlace) ----------
+  function bytesABase64Url(bytes) {
+    var s = "";
+    for (var i = 0; i < bytes.length; i++) { s += String.fromCharCode(bytes[i]); }
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function empaquetar(obj) {
+    var bytes = new TextEncoder().encode(JSON.stringify(obj));
+    if (typeof CompressionStream !== "undefined") {
+      var cs = new CompressionStream("gzip");
+      var w = cs.writable.getWriter();
+      w.write(bytes);
+      w.close();
+      var buf = await new Response(cs.readable).arrayBuffer();
+      return "z" + bytesABase64Url(new Uint8Array(buf));
+    }
+    return "j" + bytesABase64Url(bytes);
+  }
+
+  function crearEnlaceRuta(r) {
+    var carga = {
+      r: r.nombre,
+      c: r.color,
+      i: r.items.map(function (it) {
+        return [it.nombre, Math.round(it.latlng.lat * 1e6) / 1e6, Math.round(it.latlng.lng * 1e6) / 1e6, it.campos];
+      })
+    };
+    return empaquetar(carga).then(function (t) {
+      return new URL("ruta.html", location.href).href + "#" + t;
+    });
+  }
+
+  // ---------- Ruta completa en Google Maps ----------
+  // Ordena los clientes de la ruta por cercanía y los parte en tramos de 10 paradas
+  // (Google Maps solo acepta 9 paradas intermedias + destino por enlace)
+  function tramosDeRuta(r) {
+    var pend = r.items.slice(), orden = [], actual = null;
+    while (pend.length > 0) {
+      var mejor = 0;
+      if (actual) {
+        var menor = Infinity;
+        pend.forEach(function (it, i) {
+          var d = actual.distanceTo(it.latlng);
+          if (d < menor) { menor = d; mejor = i; }
+        });
+      }
+      var el = pend.splice(mejor, 1)[0];
+      orden.push(el);
+      actual = el.latlng;
+    }
+    var tramos = [];
+    for (var i = 0; i < orden.length; i += 10) { tramos.push(orden.slice(i, i + 10)); }
+    return tramos;
+  }
+
+  function urlTramo(tramos, k) {
+    var pts = tramos[k].map(function (it) { return it.latlng.lat + "," + it.latlng.lng; });
+    var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" +
+      encodeURIComponent(pts[pts.length - 1]);
+    if (pts.length > 1) { url += "&waypoints=" + encodeURIComponent(pts.slice(0, -1).join("|")); }
+    if (k > 0) {
+      var prev = tramos[k - 1][tramos[k - 1].length - 1].latlng;
+      url += "&origin=" + encodeURIComponent(prev.lat + "," + prev.lng);
+    }
+    return url;
+  }
+
+  // ---------- Buscar clientes por nombre o dirección ----------
+  function irACliente(r, it) {
+    if (!r.visible) { r.visible = true; mapa.addLayer(r.grupo); dibujarRutas(); }
+    mapa.setView(it.latlng, Math.max(mapa.getZoom(), 17));
+    it.marcador.openPopup();
+    ponerCliente(it.latlng, it.nombre);
+    if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+  }
+
+  function direccionDe(it) {
+    var d = "";
+    (it.campos || []).forEach(function (c) {
+      if (!d && normalizar(c[0]).indexOf("DIRECCION") === 0) { d = c[1]; }
+    });
+    return d;
+  }
+
+  function refrescarBusqueda() {
+    var cont = document.getElementById("resBusqueda");
+    var caja = document.getElementById("txtBuscarCliente");
+    cont.innerHTML = "";
+    var palabras = normalizar(caja.value).split(" ").filter(function (p) { return p; });
+    if (palabras.length === 0) { return; }
+
+    var hallados = [];
+    rutasInfo.forEach(function (r) {
+      r.items.forEach(function (it) {
+        var texto = normalizar(it.nombre + " " + (it.campos || []).map(function (c) { return c[1]; }).join(" "));
+        var ok = palabras.every(function (p) { return texto.indexOf(p) >= 0; });
+        if (ok) { hallados.push({ r: r, it: it }); }
+      });
+    });
+
+    if (hallados.length === 0) {
+      cont.innerHTML = '<div class="vacio">No encontré ningún cliente con eso.</div>';
+      return;
+    }
+
+    hallados.slice(0, 25).forEach(function (h) {
+      var fila = document.createElement("div");
+      fila.className = "fila";
+      fila.style.alignItems = "flex-start";
+
+      var punto = document.createElement("span");
+      punto.className = "minipto";
+      punto.style.background = h.r.color;
+      punto.style.marginTop = "5px";
+
+      var caja2 = document.createElement("div");
+      caja2.style.minWidth = "0";
+      var nom = document.createElement("div");
+      nom.className = "nom";
+      nom.style.fontSize = "13px";
+      nom.textContent = h.it.nombre + (h.it.guias > 1 ? " (" + h.it.guias + " guías)" : "");
+      var sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = h.r.nombre + (direccionDe(h.it) ? " · " + direccionDe(h.it) : "");
+      caja2.appendChild(nom);
+      caja2.appendChild(sub);
+
+      fila.appendChild(punto);
+      fila.appendChild(caja2);
+      fila.onclick = function () { irACliente(h.r, h.it); };
+      cont.appendChild(fila);
+    });
+
+    if (hallados.length > 25) {
+      var mas = document.createElement("div");
+      mas.className = "vacio";
+      mas.textContent = "Mostrando 25 de " + hallados.length + ". Escribe más para afinar.";
+      cont.appendChild(mas);
+    }
+  }
+
+  document.getElementById("txtBuscarCliente").oninput = refrescarBusqueda;
+  document.getElementById("txtBuscarCliente").onkeydown = function (e) {
+    if (e.key === "Enter") {
+      var primera = document.querySelector("#resBusqueda .fila");
+      if (primera) { primera.click(); }
+    }
+  };
+
+  // =====================================================================
+  // NUEVO: entregas, capacidad, horarios VH, alertas y ranking de auxiliares
+  // =====================================================================
+  var SIN_SENAL_MIN = 10;     // minutos sin señal para avisar
+  var BATERIA_MIN = 20;       // % de batería para avisar
+  var QUIETO_MIN = 15;        // minutos detenido para avisar
+
+  var entregas = {};          // { claveRuta: { claveCliente: {hora} } } (solo de hoy)
+  var capacidades = {};       // { claveRuta: kg } (antiguo, solo como respaldo)
+  var flota = {};             // { PLACA: kg máximo }
+  var asignaciones = {};      // { claveRuta: PLACA } (solo de hoy)
+  var firmaEntregas = "";
+  var firmaCap = "";
+
+  function hoy() {
+    var d = new Date();
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  }
+  function claveRuta(s) { return String(s || "").replace(/[^A-Za-z0-9]/g, "_"); }
+  function claveCliente(nombre, lat, lng) {
+    var h = 0, s = String(nombre);
+    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
+    var f = function (n) { return n.toFixed(4).replace("-", "m").replace(".", "p"); };
+    return f(lat) + "__" + f(lng) + "__" + (h >>> 0).toString(36);
+  }
+  function claveDe(it) {
+    if (!it._k) { it._k = claveCliente(it.nombre, it.latlng.lat, it.latlng.lng); }
+    return it._k;
+  }
+  function estaEntregado(r, it) {
+    var e = entregas[claveRuta(r.nombre)];
+    return !!(e && e[claveDe(it)]);
+  }
+  function hechasRuta(r) {
+    return r.items.filter(function (it) { return estaEntregado(r, it); }).length;
+  }
+  function pesoRuta(r) {
+    var t = 0;
+    r.items.forEach(function (it) { t += it.peso || 0; });
+    return t;
+  }
+  function normPlaca(s) { return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function formatPlaca(p) { return /^[A-Z0-9]{6}$/.test(p) ? p.slice(0, 3) + "-" + p.slice(3) : p; }
+  // Capacidad de la ruta: la de la placa asignada hoy (o la manual antigua, si no hay placa)
+  function capacidadDe(r) {
+    var k = claveRuta(r.nombre);
+    var placa = asignaciones[k];
+    if (placa && flota[placa]) { return flota[placa]; }
+    return capacidades[k] || 0;
+  }
+  function excede(r) {
+    var cap = capacidadDe(r);
+    return !!cap && pesoRuta(r) > cap;
+  }
+  function textoCantidadRuta(r) {
+    var cap = capacidadDe(r);
+    var placa = asignaciones[claveRuta(r.nombre)];
+    var t = (placa ? formatPlaca(placa) + " · " : "") +
+      hechasRuta(r) + "/" + r.items.length + " entregadas · " + formatoPeso(pesoRuta(r));
+    if (cap) { t += " / " + formatoPeso(cap); }
+    t += " kg";
+    if (r.guias !== r.items.length) { t += " · " + r.guias + " guías"; }
+    if (excede(r)) { t = "⚠ " + t; }
+    return t;
+  }
+
+  // ---- Horarios VH ----
+  function parseVH(texto) {
+    var t = String(texto || "").toUpperCase();
+    if (/^\s*0\s*$/.test(t)) { return null; }
+    t = t.replace(/\([A-Z\s\-]*\)/g, " ");
+    if (!/\d/.test(t)) { return null; }
+    var ventanas = [];
+    t.split("/").forEach(function (seg, k) {
+      var horas = [];
+      var re = /(\d{1,2})(?::(\d{2}))?/g, m;
+      while ((m = re.exec(seg)) !== null) {
+        var h = parseInt(m[1], 10);
+        if (h > 24) { continue; }
+        horas.push(h * 60 + (m[2] ? parseInt(m[2], 10) : 0));
+      }
+      if (horas.length === 0) { return; }
+      if (k > 0) { horas = horas.map(function (x) { return x < 420 ? x + 720 : x; }); }
+      if (horas.length >= 2) {
+        var a = horas[0], b = horas[1];
+        if (b <= a) { b += 720; }
+        ventanas.push([a, b]);
+      } else if (/HASTA/.test(seg)) {
+        var f = horas[0];
+        if (f < 420) { f += 720; }
+        ventanas.push([0, f]);
+      } else {
+        ventanas.push([horas[0], 1440]);
+      }
+    });
+    return ventanas.length ? ventanas : null;
+  }
+  function estadoVH(texto, ahora) {
+    var v = parseVH(texto);
+    if (!v) { return null; }
+    var min = ahora.getHours() * 60 + ahora.getMinutes();
+    var dentro = null, proxima = null;
+    v.forEach(function (w) {
+      if (min >= w[0] && min <= w[1]) { dentro = w; }
+      else if (min < w[0] && (!proxima || w[0] < proxima[0])) { proxima = w; }
+    });
+    if (dentro) {
+      var resta = dentro[1] - min;
+      if (dentro[1] < 1440 && resta <= 60) { return { est: "por", min: resta }; }
+      return { est: "ok" };
+    }
+    if (proxima) { return { est: "antes", min: proxima[0] - min }; }
+    return { est: "vencida" };
+  }
+  function vhDe(it) {
+    var t = "";
+    (it.campos || []).forEach(function (c) { if (!t && String(c[0]).toUpperCase() === "VH") { t = c[1]; } });
+    return t;
+  }
+  // Icono y color para la fila de un cliente en la barra lateral
+  function marcaCliente(r, it) {
+    if (estaEntregado(r, it)) { return { icono: "✅ ", color: "#188038" }; }
+    var ev = estadoVH(vhDe(it), new Date());
+    if (ev && ev.est === "vencida") { return { icono: "⛔ ", color: "#d93025" }; }
+    if (ev && ev.est === "por") { return { icono: "⏰ ", color: "#e37400" }; }
+    return { icono: "", color: "" };
+  }
+
+  // ---- Pin del mapa: verde si está entregado ----
+  function refrescarPinCliente(r, it) {
+    var h = estaEntregado(r, it);
+    if (!!it._hecho === h) { return; }
+    it._hecho = h;
+    var c = h ? "#188038" : r.color;
+    if (it.marcador && it.marcador.setIcon) {
+      it.marcador.setIcon(iconoPin(c, it.guias));
+    } else if (it.marcador && it.marcador.setStyle) {
+      it.marcador.setStyle({ fillColor: c });
+    }
+  }
+
+  // ---- Redibuja la lista sin perder la posición del scroll ----
+  function redibujarRutasSuave() {
+    var cont = document.getElementById("listaRutas");
+    var padre = cont.parentElement;
+    var s1 = cont.scrollTop, s2 = padre ? padre.scrollTop : 0;
+    dibujarRutas();
+    cont.scrollTop = s1;
+    if (padre) { padre.scrollTop = s2; }
+  }
+
+  // ---- Traer entregas y capacidades de Firebase ----
+  function traerEntregas() {
+    fetch(BASE + "/entregas/" + hoy() + ".json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        entregas = d || {};
+        // También se refresca cada 2 min para que los horarios VH cambien de color
+        var firma = JSON.stringify(entregas) + "|" + Math.floor(Date.now() / 120000);
+        if (firma === firmaEntregas) { return; }
+        firmaEntregas = firma;
+        rutasInfo.forEach(function (r) { r.items.forEach(function (it) { refrescarPinCliente(r, it); }); });
+        redibujarRutasSuave();
+      })
+      .catch(function () {});
+  }
+  function firmaFlota() { return JSON.stringify([flota, asignaciones, capacidades]); }
+
+  function traerCapacidades() {
+    var j = function (u) { return fetch(BASE + u).then(function (r) { return r.json(); }); };
+    Promise.all([j("/flota.json"), j("/asignaciones/" + hoy() + ".json"), j("/capacidades.json")])
+      .then(function (r) {
+        flota = r[0] || {};
+        asignaciones = r[1] || {};
+        capacidades = r[2] || {};
+        var firma = firmaFlota();
+        if (firma === firmaCap) { return; }
+        firmaCap = firma;
+        redibujarRutasSuave();
+      })
+      .catch(function () {});
+  }
+
+  function asignarPlaca(r, placa) {
+    var k = claveRuta(r.nombre);
+    var urlA = BASE + "/asignaciones/" + hoy() + "/" + k + ".json";
+    if (!placa) {
+      delete asignaciones[k];
+      fetch(urlA, { method: "DELETE" }).catch(function () {});
+    } else {
+      asignaciones[k] = placa;
+      fetch(urlA, { method: "PUT", body: JSON.stringify(placa) }).catch(function () {});
+    }
+    firmaCap = firmaFlota();
+    redibujarRutasSuave();
+    revisarAlertas();
+  }
+
+  // ---- Administrar flota: tabla tipo Excel (placa y capacidad máxima) ----
+  function abrirFlota() {
+    var velo = document.createElement("div");
+    velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2000;display:flex;align-items:center;justify-content:center;padding:12px;";
+    var caja = document.createElement("div");
+    caja.style.cssText = "background:#fff;border-radius:10px;padding:14px;width:100%;max-width:400px;box-sizing:border-box;font:14px Arial,sans-serif;";
+    var t = document.createElement("div");
+    t.style.cssText = "font-weight:bold;font-size:16px;margin-bottom:6px;";
+    t.textContent = "🚚 Flota: placa y capacidad máxima";
+    var ay = document.createElement("div");
+    ay.style.cssText = "font-size:12px;color:#666;margin-bottom:8px;";
+    ay.textContent = "Una fila por vehículo. También puedes pegar varias filas desde Excel.";
+
+    var envoltorio = document.createElement("div");
+    envoltorio.style.cssText = "max-height:50vh;overflow:auto;border:1px solid #dadce0;border-radius:6px;";
+    var tabla = document.createElement("table");
+    tabla.className = "tblFlota";
+    tabla.innerHTML = '<thead><tr><th></th><th>Placa</th><th style="text-align:right">Capacidad máx. (kg)</th><th></th></tr></thead>';
+    var cuerpo = document.createElement("tbody");
+    tabla.appendChild(cuerpo);
+    envoltorio.appendChild(tabla);
+
+    function renumerar() {
+      Array.prototype.forEach.call(cuerpo.children, function (tr, i) { tr.firstChild.textContent = i + 1; });
+    }
+    function agregarFila(placa, kg) {
+      var tr = document.createElement("tr");
+      var n = document.createElement("td");
+      n.className = "nfila";
+      var tdP = document.createElement("td");
+      var iP = document.createElement("input");
+      iP.type = "text"; iP.placeholder = "ABC-123"; iP.autocomplete = "off";
+      iP.style.textTransform = "uppercase";
+      iP.value = placa || "";
+      iP.onblur = function () { var q = normPlaca(iP.value); if (q) { iP.value = formatPlaca(q); } };
+      tdP.appendChild(iP);
+      var tdK = document.createElement("td");
+      var iK = document.createElement("input");
+      iK.type = "text"; iK.inputMode = "decimal"; iK.className = "kg"; iK.placeholder = "1500"; iK.autocomplete = "off";
+      iK.value = kg ? kg : "";
+      tdK.appendChild(iK);
+      var tdX = document.createElement("td");
+      tdX.className = "quitar";
+      var bx = document.createElement("button");
+      bx.textContent = "✕"; bx.title = "Quitar fila";
+      bx.onclick = function () { cuerpo.removeChild(tr); renumerar(); };
+      tdX.appendChild(bx);
+      [n, tdP, tdK, tdX].forEach(function (e) { tr.appendChild(e); });
+      cuerpo.appendChild(tr);
+      renumerar();
+      return iP;
+    }
+    Object.keys(flota).sort().forEach(function (k) { agregarFila(formatPlaca(k), flota[k]); });
+    if (cuerpo.children.length === 0) { agregarFila("", ""); }
+
+    // Pegar varias filas desde Excel (placa y kg separados por tabulación o ;)
+    cuerpo.addEventListener("paste", function (e) {
+      var txt = (e.clipboardData || window.clipboardData).getData("text");
+      if (!/[\r\n]/.test(txt.trim()) && txt.indexOf("\t") < 0) { return; }
+      e.preventDefault();
+      Array.prototype.slice.call(cuerpo.children).forEach(function (tr) {
+        if (!tr.children[1].firstChild.value.trim() && !tr.children[2].firstChild.value.trim()) { cuerpo.removeChild(tr); }
+      });
+      txt.split(/\r?\n/).forEach(function (l) {
+        if (!l.trim()) { return; }
+        var m = l.match(/^(.*?)[\s;,\t]+(\d[\d.,]*)\s*(?:kg)?\s*$/i);
+        if (m) { agregarFila(formatPlaca(normPlaca(m[1])), parsePeso(m[2])); }
+        else { agregarFila(l.trim(), ""); }
+      });
+      renumerar();
+    });
+
+    var bAgregar = document.createElement("button");
+    bAgregar.textContent = "＋ Agregar vehículo";
+    bAgregar.style.cssText = "width:100%;margin-top:8px;padding:9px;font-size:14px;border:1px dashed #1a73e8;border-radius:8px;background:#fff;color:#1a73e8;cursor:pointer;";
+    bAgregar.onclick = function () { agregarFila("", "").focus(); envoltorio.scrollTop = envoltorio.scrollHeight; };
+
+    var msg = document.createElement("div");
+    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:6px;";
+    var fila = document.createElement("div");
+    fila.style.cssText = "display:flex;gap:8px;margin-top:6px;";
+    function boton(txt, fondo, color) {
+      var b = document.createElement("button");
+      b.textContent = txt;
+      b.style.cssText = "flex:1;padding:10px;font-size:15px;border:none;border-radius:8px;cursor:pointer;background:" + fondo + ";color:" + color + ";";
+      return b;
+    }
+    var bCan = boton("Cancelar", "#e8eaed", "#202124");
+    var bGua = boton("Guardar", "#1a73e8", "#fff");
+    bCan.onclick = function () { document.body.removeChild(velo); };
+    bGua.onclick = function () {
+      var nueva = {}, errores = 0;
+      Array.prototype.forEach.call(cuerpo.children, function (tr) {
+        var iP = tr.children[1].firstChild, iK = tr.children[2].firstChild;
+        iP.classList.remove("mal"); iK.classList.remove("mal");
+        var placa = normPlaca(iP.value), kg = parsePeso(iK.value);
+        if (!placa && !iK.value.trim()) { return; }
+        if (!placa || nueva[placa] !== undefined) { iP.classList.add("mal"); errores++; return; }
+        if (!(kg > 0)) { iK.classList.add("mal"); errores++; return; }
+        nueva[placa] = kg;
+      });
+      if (errores > 0) { msg.textContent = "Revisa las celdas en rojo: placa vacía o repetida, o capacidad no válida."; return; }
+      flota = nueva;
+      var cuerpoHttp = Object.keys(nueva).length ? { method: "PUT", body: JSON.stringify(nueva) } : { method: "DELETE" };
+      fetch(BASE + "/flota.json", cuerpoHttp).catch(function () {});
+      firmaCap = firmaFlota();
+      redibujarRutasSuave();
+      revisarAlertas();
+      document.body.removeChild(velo);
+    };
+    fila.appendChild(bCan);
+    fila.appendChild(bGua);
+    [t, ay, envoltorio, bAgregar, msg, fila].forEach(function (e) { caja.appendChild(e); });
+    velo.appendChild(caja);
+    document.body.appendChild(velo);
+  }
+
+  // ---- Panel de alertas (arriba a la derecha) ----
+  var panelAlertas = document.createElement("div");
+  panelAlertas.style.cssText = "position:fixed;bottom:20px;left:10px;z-index:1100;max-width:270px;max-height:45vh;" +
+    "overflow:auto;background:#fff;border:1px solid #d93025;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
+    "font:13px Arial,sans-serif;display:none;";
+  panelAlertas.style.left = window.innerWidth >= 700 ? "300px" : "10px";
+  document.body.appendChild(panelAlertas);
+  var alertasPlegado = false;
+
+  function revisarAlertas() {
+    var lineas = [];
+
+    Object.keys(posiciones).forEach(function (nombre) {
+      var p = posiciones[nombre], a = p.datos || {};
+      if (p.minutos > SIN_SENAL_MIN) {
+        lineas.push("📡 " + nombre + ": sin señal hace " + Math.round(p.minutos) + " min");
+        return; // sin señal, lo demás ya no es confiable
+      }
+      if (typeof a.bateria === "number" && a.bateria <= BATERIA_MIN) {
+        lineas.push("🔋 " + nombre + ": batería al " + a.bateria + "%");
+      }
+      if (a.quieto_desde) {
+        var q = (Date.now() - a.quieto_desde) / 60000;
+        if (q >= QUIETO_MIN) { lineas.push("⏸ " + nombre + ": detenido hace " + Math.round(q) + " min"); }
+      }
+    });
+
+    var ahora = new Date();
+    rutasInfo.forEach(function (r) {
+      var venc = 0, por = 0;
+      r.items.forEach(function (it) {
+        if (estaEntregado(r, it)) { return; }
+        var ev = estadoVH(vhDe(it), ahora);
+        if (ev && ev.est === "vencida") { venc++; }
+        else if (ev && ev.est === "por") { por++; }
+      });
+      if (venc) { lineas.push("⛔ " + r.nombre + ": " + venc + " cliente(s) con horario vencido sin entregar"); }
+      if (por) { lineas.push("⏰ " + r.nombre + ": " + por + " cliente(s) vencen en menos de 1 h"); }
+      if (excede(r)) { lineas.push("⚠ " + r.nombre + ": pasa la capacidad (" + formatoPeso(pesoRuta(r)) + " kg)"); }
+    });
+
+    if (lineas.length === 0) { panelAlertas.style.display = "none"; return; }
+    panelAlertas.style.display = "block";
+    panelAlertas.innerHTML = "";
+    var cab = document.createElement("div");
+    cab.style.cssText = "padding:6px 10px;background:#d93025;color:#fff;font-weight:bold;cursor:pointer;";
+    cab.textContent = "⚠ " + lineas.length + " alerta(s) " + (alertasPlegado ? "▸" : "▾");
+    cab.onclick = function () { alertasPlegado = !alertasPlegado; revisarAlertas(); };
+    panelAlertas.appendChild(cab);
+    if (alertasPlegado) { return; }
+    lineas.forEach(function (l) {
+      var d = document.createElement("div");
+      d.style.cssText = "padding:5px 10px;border-top:1px solid #eee;";
+      d.textContent = l;
+      panelAlertas.appendChild(d);
+    });
+  }
+
+  // ---- Ranking: qué auxiliar llega primero a un cliente ----
+  var panelRank = document.createElement("div");
+  panelRank.style.cssText = "position:fixed;bottom:110px;right:10px;z-index:1100;width:260px;max-height:45vh;overflow:auto;" +
+    "background:#fff;border:1px solid #1a73e8;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
+    "font:13px Arial,sans-serif;display:none;";
+  document.body.appendChild(panelRank);
+
+  var rankPlegado = true;   // empieza cerrado; el título ya muestra quién llega primero
+  var rankDatos = null;     // { cliente, filas, mensaje }
+  var rankToken = 0;
+
+  function pintarRanking() {
+    panelRank.innerHTML = "";
+    if (!rankDatos) { panelRank.style.display = "none"; return; }
+    panelRank.style.display = "block";
+
+    var cab = document.createElement("div");
+    cab.style.cssText = "padding:7px 10px;background:#1a73e8;color:#fff;font-weight:bold;display:flex;gap:8px;align-items:center;cursor:pointer;";
+    var tit = document.createElement("span");
+    tit.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    var mejor = rankDatos.filas && rankDatos.filas[0];
+    if (rankPlegado) {
+      tit.textContent = mejor
+        ? "🚚 " + mejor.nombre + (mejor.min === null ? " · sin ruta" : " · ≈ " + mejor.min + " min")
+        : "🚚 Llega primero";
+    } else {
+      tit.textContent = "Llega primero a: " + (rankDatos.cliente || "el punto marcado");
+    }
+    var fl = document.createElement("span");
+    fl.textContent = rankPlegado ? "▸" : "▾";
+    var x = document.createElement("span");
+    x.textContent = "✕";
+    x.onclick = function (e) { e.stopPropagation(); rankDatos = null; rankToken++; pintarRanking(); };
+    cab.appendChild(tit);
+    cab.appendChild(fl);
+    cab.appendChild(x);
+    cab.onclick = function () { rankPlegado = !rankPlegado; pintarRanking(); };
+    panelRank.appendChild(cab);
+    if (rankPlegado) { return; }
+
+    var cuerpo = document.createElement("div");
+    cuerpo.style.padding = "6px 10px";
+    if (!rankDatos.filas) {
+      cuerpo.textContent = rankDatos.mensaje || "Calculando...";
+    } else {
+      rankDatos.filas.forEach(function (f, i) {
+        var fila = document.createElement("div");
+        fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;" + (f.viejo ? "color:#888;" : "");
+        fila.textContent = (i + 1) + ". " + f.nombre + " — " +
+          (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
+          (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
+        if (i === 0 && !f.viejo) { fila.style.fontWeight = "bold"; }
+        cuerpo.appendChild(fila);
+      });
+    }
+    panelRank.appendChild(cuerpo);
+  }
+
+  function rankingAuxiliares(latlng, nombreCliente) {
+    var ll = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+    var nombres = Object.keys(posiciones);
+    var token = ++rankToken;
+    rankDatos = { cliente: nombreCliente, filas: null,
+                  mensaje: nombres.length ? "Calculando..." : "No hay auxiliares con ubicación." };
+    pintarRanking();
+    if (nombres.length === 0) { return; }
+
+    var coords = nombres.map(function (n) { return posiciones[n].pos[1] + "," + posiciones[n].pos[0]; });
+    coords.push(ll.lng + "," + ll.lat);
+    var fuentes = nombres.map(function (n, i) { return i; }).join(";");
+    var url = "https://router.project-osrm.org/table/v1/driving/" + coords.join(";") +
+      "?sources=" + fuentes + "&destinations=" + nombres.length + "&annotations=duration,distance";
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (token !== rankToken) { return; }
+        if (!d.durations) { throw new Error("sin datos"); }
+        var filas = nombres.map(function (n, i) {
+          var seg = d.durations[i][0];
+          var met = d.distances ? d.distances[i][0] : null;
+          return { nombre: n, min: seg === null ? null : Math.max(1, Math.round(seg / 60)),
+                   km: met === null || met === undefined ? null : (met / 1000).toFixed(1),
+                   viejo: posiciones[n].minutos > SIN_SENAL_MIN, edad: Math.round(posiciones[n].minutos) };
+        });
+        // Primero los que tienen señal, luego por minutos
+        filas.sort(function (a, b) {
+          if (a.viejo !== b.viejo) { return a.viejo ? 1 : -1; }
+          if (a.min === null) { return 1; }
+          if (b.min === null) { return -1; }
+          return a.min - b.min;
+        });
+        rankDatos.filas = filas;
+        pintarRanking();
+      })
+      .catch(function () {
+        if (token !== rankToken) { return; }
+        rankDatos.mensaje = "No pude calcular los tiempos. Inténtalo de nuevo.";
+        pintarRanking();
+      });
+  }
+  // =====================================================================
+
+  // ---------- Lista de rutas desplegable (barra lateral) ----------
+  function bloqueRuta(r) {
+    var bloque = document.createElement("div");
+
+    var fila = document.createElement("div");
+    fila.className = "fila";
+
+    var flecha = document.createElement("span");
+    flecha.className = "flecha";
+    flecha.textContent = r.abierta ? "▾" : "▸";
+
+    var caja = document.createElement("input");
+    caja.type = "checkbox";
+    caja.checked = r.visible;
+    caja.onclick = function (e) { e.stopPropagation(); };
+    caja.onchange = function () {
+      r.visible = caja.checked;
+      if (r.visible) { mapa.addLayer(r.grupo); } else { mapa.removeLayer(r.grupo); }
+    };
+
+    var pin = document.createElement("span");
+    pin.className = "pinmini";
+    pin.innerHTML = svgPin(r.color, 18, 24);
+
+    var nom = document.createElement("span");
+    nom.className = "nom";
+    nom.style.fontWeight = "normal";
+    nom.textContent = r.nombre;
+
+    var cant = document.createElement("span");
+    cant.className = "cant";
+    cant.textContent = textoCantidadRuta(r);
+    cant.style.cssText = "display:block;margin:0;font-size:12px;color:#777;";
+    if (excede(r)) { cant.style.color = "#d93025"; cant.style.fontWeight = "bold"; }
+    var pct = r.items.length ? Math.round(hechasRuta(r) * 100 / r.items.length) : 0;
+    var barraAv = document.createElement("div");
+    barraAv.style.cssText = "height:4px;border-radius:2px;background:#e0e0e0;margin-top:4px;overflow:hidden;";
+    var rell = document.createElement("div");
+    rell.style.cssText = "height:100%;background:#188038;width:" + pct + "%;";
+    barraAv.appendChild(rell);
+
+    fila.appendChild(flecha);
+    fila.appendChild(caja);
+    fila.appendChild(pin);
+    var colTxt = document.createElement("div");
+    colTxt.style.cssText = "flex:1;min-width:0;";
+    nom.style.whiteSpace = "nowrap";
+    colTxt.appendChild(nom);
+    colTxt.appendChild(cant);
+    colTxt.appendChild(barraAv);
+    fila.appendChild(colTxt);
+
+    fila.onclick = function () {
+      r.abierta = !r.abierta;
+      if (r.abierta) {
+        if (!r.visible) { r.visible = true; mapa.addLayer(r.grupo); }
+        mapa.fitBounds(r.puntos, { padding: [50, 50], maxZoom: 16 });
+      }
+      dibujarRutas();
+    };
+    bloque.appendChild(fila);
+
+    if (r.abierta) {
+      var acciones = document.createElement("div");
+      acciones.className = "accionesRuta";
+
+      var lblVeh = document.createElement("label");
+      lblVeh.className = "lblVeh";
+      lblVeh.textContent = "Vehículo de esta ruta";
+      var selVeh = document.createElement("select");
+      selVeh.className = "selVeh";
+      var placaAct = asignaciones[claveRuta(r.nombre)] || "";
+      var opcion = function (valor, texto) {
+        var o = document.createElement("option");
+        o.value = valor;
+        o.textContent = texto;
+        selVeh.appendChild(o);
+      };
+      opcion("", "— Sin placa asignada —");
+      var placas = Object.keys(flota).sort();
+      if (placaAct && placas.indexOf(placaAct) < 0) { placas.push(placaAct); }
+      placas.forEach(function (pl) {
+        opcion(pl, formatPlaca(pl) + (flota[pl] ? "  ·  " + formatoPeso(flota[pl]) + " kg" : ""));
+      });
+      opcion("__flota", placas.length ? "＋ Agregar / editar placas…" : "＋ Registrar placas (flota)…");
+      selVeh.value = placaAct;
+      selVeh.onchange = function () {
+        if (selVeh.value === "__flota") { selVeh.value = placaAct; abrirFlota(); return; }
+        asignarPlaca(r, selVeh.value);
+      };
+      acciones.appendChild(lblVeh);
+      acciones.appendChild(selVeh);
+
+      if (excede(r)) {
+        var avisoCap = document.createElement("div");
+        avisoCap.className = "avisoCap";
+        avisoCap.textContent = "⚠ El peso de la ruta (" + formatoPeso(pesoRuta(r)) + " kg) supera la capacidad (" + formatoPeso(capacidadDe(r)) + " kg).";
+        acciones.appendChild(avisoCap);
+      }
+
+      var filaBtn = document.createElement("div");
+      filaBtn.className = "filaBtnRuta";
+      var bAbrir = document.createElement("button");
+      bAbrir.className = "btnRuta";
+      bAbrir.textContent = r.parte ? "🧭 Siguiente tramo" : "🧭 Ruta completa";
+      var bCopiar = document.createElement("button");
+      bCopiar.className = "btnRuta sec";
+      bCopiar.textContent = "🔗 Copiar enlace";
+      bAbrir.onclick = function () {
+        var tramos = tramosDeRuta(r);
+        var k = r.parte || 0;
+        window.open(urlTramo(tramos, k), "_blank");
+        r.parte = (k + 1 < tramos.length) ? k + 1 : 0;
+        if (r.parte) { bAbrir.textContent = "🧭 Siguiente tramo (" + (r.parte + 1) + "/" + tramos.length + ")"; }
+        else { bAbrir.textContent = "🧭 Ruta completa"; }
+      };
+      bCopiar.onclick = function () {
+        crearEnlaceRuta(r).then(function (url) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(
+              function () { bCopiar.textContent = "✅ Copiado"; },
+              function () { window.prompt("Copia este enlace:", url); }
+            );
+          } else {
+            window.prompt("Copia este enlace:", url);
+          }
+        });
+      };
+      filaBtn.appendChild(bAbrir);
+      filaBtn.appendChild(bCopiar);
+      acciones.appendChild(filaBtn);
+      bloque.appendChild(acciones);
+
+      r.items.forEach(function (it) {
+        var cf = document.createElement("div");
+        cf.className = "fila cliente";
+        var punto = document.createElement("span");
+        punto.className = "minipto";
+        punto.style.background = r.color;
+        var n = document.createElement("span");
+        n.className = "nom";
+        var mc = marcaCliente(r, it);
+        n.textContent = mc.icono + it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
+        if (mc.color) { n.style.color = mc.color; }
+        n.title = n.textContent;
+        cf.appendChild(punto);
+        cf.appendChild(n);
+        cf.onclick = function () {
+          mapa.setView(it.latlng, Math.max(mapa.getZoom(), 16));
+          it.marcador.openPopup();
+          ponerCliente(it.latlng, it.nombre);
+          if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+        };
+        bloque.appendChild(cf);
+      });
+    }
+    return bloque;
+  }
+
+  function dibujarRutas() {
+    var cont = document.getElementById("listaRutas");
+    cont.innerHTML = "";
+    if (rutasInfo.length === 0) {
+      cont.innerHTML = '<div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div>';
+      return;
+    }
+
+    var todas = document.createElement("div");
+    todas.className = "fila";
+    var cajaTodas = document.createElement("input");
+    cajaTodas.type = "checkbox";
+    cajaTodas.checked = rutasInfo.every(function (r) { return r.visible; });
+    var txt = document.createElement("span");
+    txt.className = "nom";
+    txt.style.fontWeight = "normal";
+    txt.textContent = "Todas las rutas";
+    todas.appendChild(cajaTodas);
+    todas.appendChild(txt);
+    cajaTodas.onclick = function (e) { e.stopPropagation(); };
+    cajaTodas.onchange = function () {
+      rutasInfo.forEach(function (r) {
+        r.visible = cajaTodas.checked;
+        if (r.visible) { mapa.addLayer(r.grupo); } else { mapa.removeLayer(r.grupo); }
+      });
+      dibujarRutas();
+    };
+    todas.onclick = function () { cajaTodas.click(); };
+    cont.appendChild(todas);
+
+    rutasInfo.forEach(function (r) { cont.appendChild(bloqueRuta(r)); });
+  }
+
+  // ---------- Peso solicitado: se suma cuando un cliente tiene varias guías ----------
+  function parsePeso(t) {
+    var s = String(t || "").replace(/[^0-9.,-]/g, "");
+    if (!s) { return 0; }
+    var c = s.indexOf(","), p = s.indexOf(".");
+    if (c >= 0 && p >= 0) {
+      if (c > p) { s = s.replace(/\./g, "").replace(",", "."); } else { s = s.replace(/,/g, ""); }
+    } else if (c >= 0) {
+      if (/^-?\d{1,3}(,\d{3})+$/.test(s)) { s = s.replace(/,/g, ""); } else { s = s.replace(",", "."); }
+    }
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatoPeso(n) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  function pesoDe(rg) {
+    var texto = "";
+    rg.campos.forEach(function (c) {
+      if (!texto && normalizar(c[0]).indexOf("PESO") === 0) { texto = c[1]; }
+    });
+    return { texto: texto, num: parsePeso(texto) };
+  }
+
+  // Dibuja en el mapa los clientes ya leídos (de CSV o KML)
+  function mostrarClientes(registros) {
+    capasClientes.forEach(function (g) { mapa.removeLayer(g); });
+    capasClientes = [];
+    rutasInfo = [];
+
+    // Mismos nombre + dirección + ruta = una sola parada con varias guías
+    var totalGuias = registros.length;
+    var porClave = {};
+    var unicos = [];
+    registros.forEach(function (rg) {
+      var dir = (rg.raw && rg.raw["DIRECCION"]) || "";
+      var clave = normalizar(rg.nombre) + "|" +
+        (dir ? normalizar(dir) : rg.lat.toFixed(5) + "," + rg.lng.toFixed(5)) + "|" + normalizar(rg.ruta);
+      var pt = pesoDe(rg);
+      if (porClave[clave]) {
+        var base = porClave[clave];
+        base.guias++;
+        base.pesos.push(pt.texto);
+        base.pesoSuma += pt.num;
+      } else {
+        rg.guias = 1;
+        rg.pesos = [pt.texto];
+        rg.pesoSuma = pt.num;
+        porClave[clave] = rg;
+        unicos.push(rg);
+      }
+    });
+    // Peso en kg. Con varias guías: cantidad de guías, peso total y detalle de cada guía
+    unicos.forEach(function (rg) {
+      var otros = rg.campos.filter(function (c) { return normalizar(c[0]).indexOf("PESO") !== 0; });
+      var hayPeso = rg.pesos.some(function (t) { return t !== ""; });
+      rg.detalle = [];
+      if (rg.guias > 1) {
+        rg.pesos.forEach(function (t, i) {
+          rg.detalle.push("Guía " + (i + 1) + ": " + (t !== "" ? formatoPeso(parsePeso(t)) + " kg" : "sin peso"));
+        });
+        otros.unshift(["Guías", String(rg.guias)]);
+        if (hayPeso) { otros.push(["Peso total", formatoPeso(rg.pesoSuma) + " kg"]); }
+      } else if (hayPeso) {
+        otros.push(["Peso", formatoPeso(rg.pesoSuma) + " kg"]);
+      }
+      rg.campos = otros;
+    });
+    registros = unicos;
+
+    var grupos = {};
+    var nombresRutas = [];
+    var todos = [];
+
+    registros.forEach(function (rg) {
+      var ruta = rg.ruta;
+      if (!ruta || ruta === ".") { ruta = "Sin ruta"; }
+      if (!grupos[ruta]) {
+        grupos[ruta] = {
+          grupo: L.layerGroup().addTo(mapa),
+          color: rg.color || colorRuta(ruta, nombresRutas.length),
+          n: 0,
+          guias: 0,
+          puntos: [],
+          items: []
+        };
+        nombresRutas.push(ruta);
+        capasClientes.push(grupos[ruta].grupo);
+      }
+      var g = grupos[ruta];
+      var color = rg.color || g.color;
+      // Para el enlace de la ruta (ruta.html) el detalle por guía viaja como una línea más
+      var camposLink = rg.guias > 1 ? rg.campos.concat([["Detalle por guía", rg.detalle.join(" · ")]]) : rg.campos;
+      var marcador = crearMarcadorCliente(rg.lat, rg.lng, color, rg.nombre, ruta, rg.campos, g.grupo, rg.guias, rg.detalle);
+      g.n++;
+      g.guias += rg.guias;
+      g.puntos.push([rg.lat, rg.lng]);
+      g.items.push({ nombre: rg.nombre, latlng: L.latLng(rg.lat, rg.lng), marcador: marcador, campos: camposLink, raw: rg.raw, guias: rg.guias, pesos: rg.pesos, peso: rg.pesoSuma });
+      todos.push([rg.lat, rg.lng]);
+    });
+
+    nombresRutas.sort(function (a, b) { return a.localeCompare(b, "es", { numeric: true }); });
+    nombresRutas.forEach(function (r) {
+      var g = grupos[r];
+      g.items.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, "es"); });
+      rutasInfo.push({
+        nombre: r, color: g.color, n: g.n, guias: g.guias, grupo: g.grupo,
+        puntos: g.puntos, items: g.items, visible: true, abierta: false
+      });
+    });
+    dibujarRutas();
+    refrescarBusqueda();
+    firmaEntregas = "";
+    traerEntregas();
+
+    mapa.fitBounds(todos, { padding: [40, 40] });
+
+    resultado.style.color = "#188038";
+    resultado.textContent = "Clientes cargados: " + registros.length + " paradas (" + totalGuias + " guías) en " + nombresRutas.length + " rutas.";
+  }
+
+  // Lee un texto (CSV o KML) y lo muestra. Devuelve true si funcionó.
+  function cargarTexto(texto) {
+    var t = String(texto).replace(/^\uFEFF/, "").trim();
+    var registros = [];
+    if (t.charAt(0) === "<") {
+      var xml = new DOMParser().parseFromString(t, "text/xml");
+      if (xml.getElementsByTagName("parsererror").length > 0) {
+        resultado.style.color = "#d93025";
+        resultado.textContent = "No pude leer ese archivo KML (debe ser KML, no KMZ).";
+        return false;
+      }
+      registros = registrosDeKML(xml);
+    } else {
+      registros = registrosDeCSV(t);
+    }
+    if (registros.length === 0) {
+      resultado.style.color = "#d93025";
+      resultado.textContent = "No encontré clientes. El CSV debe tener las columnas LATITUD y LONGITUD.";
+      return false;
+    }
+    mostrarClientes(registros);
+    return true;
+  }
+
+  document.getElementById("archivoKML").onchange = function () {
+    var archivo = this.files[0];
+    var entrada = this;
+    if (!archivo) { return; }
+    var lector = new FileReader();
+    lector.onload = function () {
+      if (cargarTexto(lector.result)) {
+        try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {}
+        var aviso = resultado.textContent;
+        resultado.textContent = aviso + " Guardando para todos los dispositivos...";
+        fetch(BASE + "/clientes.json", {
+          method: "PUT",
+          body: JSON.stringify({ texto: lector.result, hora: Date.now() })
+        }).then(function (r) {
+          if (!r.ok) { throw new Error("no guardó"); }
+          resultado.style.color = "#188038";
+          resultado.textContent = aviso + " ✅ Guardado: ya se verán en todos los dispositivos.";
+        }).catch(function () {
+          resultado.style.color = "#d93025";
+          resultado.textContent = aviso + " ⚠️ No se pudo guardar para los demás dispositivos.";
+        });
+      }
+    };
+    lector.readAsText(archivo);
+    entrada.value = "";
+  };
+
+  // ---------- Leer ubicaciones de los auxiliares ----------
+  function actualizar() {
+    fetch(BASE + "/auxiliares.json")
+      .then(function (r) { return r.json(); })
+      .then(function (datos) {
+        datos = datos || {};
+        var nombres = Object.keys(datos);
+        var puntos = [];
+        var validos = [];
+
+        nombres.forEach(function (nombre) {
+          var a = datos[nombre];
+          if (!a || typeof a.lat !== "number" || typeof a.lng !== "number") return;
+
+          var minutos = (Date.now() - a.hora) / 60000;
+          var color = colorPorEdad(minutos);
+          var pos = [a.lat, a.lng];
+          puntos.push(pos);
+          validos.push(nombre);
+          posiciones[nombre] = { pos: pos, minutos: minutos, datos: a };
+
+          if (marcadores[nombre]) {
+            marcadores[nombre].setLatLng(pos);
+            marcadores[nombre].setStyle({ fillColor: color });
+          } else {
+            marcadores[nombre] = L.circleMarker(pos, {
+              pane: "panelAux",
+              radius: 10, color: "white", weight: 2, fillColor: color, fillOpacity: 1,
+              bubblingMouseEvents: false
+            }).addTo(mapa);
+            marcadores[nombre].bindTooltip(nombre, {
+              permanent: true, direction: "top", offset: [0, -8], className: "etiqueta"
+            });
+            marcadores[nombre].on("click", function () { seleccionarAux(nombre, false); });
+          }
+        });
+
+        Object.keys(marcadores).forEach(function (nombre) {
+          if (validos.indexOf(nombre) < 0) {
+            mapa.removeLayer(marcadores[nombre]);
+            delete marcadores[nombre];
+            delete posiciones[nombre];
+          }
+        });
+
+        var firma = validos.join("|");
+        if (firma !== listaActual) {
+          var elegido = selAux.value;
+          selAux.innerHTML = "";
+          validos.forEach(function (n) {
+            var op = document.createElement("option");
+            op.value = n;
+            op.textContent = n;
+            selAux.appendChild(op);
+          });
+          if (validos.indexOf(elegido) >= 0) { selAux.value = elegido; }
+          listaActual = firma;
+        }
+
+        if (primeraVez && puntos.length > 0) {
+          mapa.fitBounds(puntos, { padding: [60, 60], maxZoom: 15 });
+          primeraVez = false;
+        }
+
+        resaltarSeleccion();
+        dibujarAux();
+        traerEntregas();
+        traerCapacidades();
+        revisarAlertas();
+
+        barra.textContent = "Auxiliares: " + puntos.length +
+          "  |  Actualizado: " + new Date().toLocaleTimeString();
+      })
+      .catch(function () {
+        barra.textContent = "Sin conexion con la base de datos. Reintentando...";
+      });
+  }
+
+  // ---------- Cargar los clientes guardados en este navegador ----------
+  try {
+    var guardado = localStorage.getItem("kmlClientes");
+    if (guardado && cargarTexto(guardado)) { primeraVez = false; }
+  } catch (e) {}
+
+  // Traer los clientes guardados en la base de datos (los mismos para todos los dispositivos)
+  var horaClientes = 0;
+  function traerClientes() {
+    fetch(BASE + "/clientes.json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.texto || d.hora === horaClientes) { return; }
+        horaClientes = d.hora;
+        if (cargarTexto(d.texto)) {
+          primeraVez = false;
+          try { localStorage.setItem("kmlClientes", d.texto); } catch (e) {}
+        }
+      })
+      .catch(function () {});
+  }
+  traerClientes();
+
+  document.getElementById("lnkFlota").onclick = function (e) { e.preventDefault(); abrirFlota(); };
+
+  document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
+  document.getElementById("btnOlvidar").onclick = function () {
+    if (!confirm("¿Borrar los clientes guardados y las placas asignadas a las rutas en TODOS los dispositivos?")) { return; }
+    try { localStorage.removeItem("kmlClientes"); } catch (e) {}
+    var recargar = function () { location.reload(); };
+    Promise.all([
+      fetch(BASE + "/clientes.json", { method: "DELETE" }),
+      fetch(BASE + "/asignaciones.json", { method: "DELETE" })
+    ]).then(recargar).catch(recargar);
+  };
+
+  actualizar();
+  setInterval(actualizar, 5000);
 </script>
 </body>
 </html>
