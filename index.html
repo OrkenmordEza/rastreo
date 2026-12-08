@@ -66,6 +66,7 @@
     <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
     <h3>RUTAS</h3>
     <div style="padding:0 6px 4px 6px;"><a href="https://www.google.com/maps/d/" target="_blank" style="font-size:12px;color:#1a73e8;">Abrir Google My Maps ↗</a></div>
+    <div style="padding:0 6px 4px 6px;"><a href="#" id="lnkFlota" style="font-size:12px;color:#1a73e8;">🚚 Administrar flota (placas)</a></div>
     <div id="listaRutas"><div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div></div>
   </div>
 
@@ -857,7 +858,9 @@
   var QUIETO_MIN = 15;        // minutos detenido para avisar
 
   var entregas = {};          // { claveRuta: { claveCliente: {hora} } } (solo de hoy)
-  var capacidades = {};       // { claveRuta: kg }
+  var capacidades = {};       // { claveRuta: kg } (antiguo, solo como respaldo)
+  var flota = {};             // { PLACA: kg máximo }
+  var asignaciones = {};      // { claveRuta: PLACA } (solo de hoy)
   var firmaEntregas = "";
   var firmaCap = "";
 
@@ -888,13 +891,24 @@
     r.items.forEach(function (it) { t += it.peso || 0; });
     return t;
   }
+  function normPlaca(s) { return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function formatPlaca(p) { return /^[A-Z0-9]{6}$/.test(p) ? p.slice(0, 3) + "-" + p.slice(3) : p; }
+  // Capacidad de la ruta: la de la placa asignada hoy (o la manual antigua, si no hay placa)
+  function capacidadDe(r) {
+    var k = claveRuta(r.nombre);
+    var placa = asignaciones[k];
+    if (placa && flota[placa]) { return flota[placa]; }
+    return capacidades[k] || 0;
+  }
   function excede(r) {
-    var cap = capacidades[claveRuta(r.nombre)];
+    var cap = capacidadDe(r);
     return !!cap && pesoRuta(r) > cap;
   }
   function textoCantidadRuta(r) {
-    var cap = capacidades[claveRuta(r.nombre)];
-    var t = hechasRuta(r) + "/" + r.items.length + " entregadas · " + formatoPeso(pesoRuta(r));
+    var cap = capacidadDe(r);
+    var placa = asignaciones[claveRuta(r.nombre)];
+    var t = (placa ? formatPlaca(placa) + " · " : "") +
+      hechasRuta(r) + "/" + r.items.length + " entregadas · " + formatoPeso(pesoRuta(r));
     if (cap) { t += " / " + formatoPeso(cap); }
     t += " kg";
     if (r.guias !== r.items.length) { t += " · " + r.guias + " guías"; }
@@ -1002,35 +1016,104 @@
       })
       .catch(function () {});
   }
+  function firmaFlota() { return JSON.stringify([flota, asignaciones, capacidades]); }
+
   function traerCapacidades() {
-    fetch(BASE + "/capacidades.json")
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        capacidades = d || {};
-        var firma = JSON.stringify(capacidades);
+    var j = function (u) { return fetch(BASE + u).then(function (r) { return r.json(); }); };
+    Promise.all([j("/flota.json"), j("/asignaciones/" + hoy() + ".json"), j("/capacidades.json")])
+      .then(function (r) {
+        flota = r[0] || {};
+        asignaciones = r[1] || {};
+        capacidades = r[2] || {};
+        var firma = firmaFlota();
         if (firma === firmaCap) { return; }
         firmaCap = firma;
         redibujarRutasSuave();
       })
       .catch(function () {});
   }
-  function pedirCapacidad(r) {
+
+  function pedirVehiculo(r) {
     var k = claveRuta(r.nombre);
-    var actual = capacidades[k] || "";
-    var txt = window.prompt("Capacidad del vehículo para " + r.nombre + " en kg\n(Peso actual de la ruta: " +
-      formatoPeso(pesoRuta(r)) + " kg). Deja vacío o 0 para quitarla:", actual);
+    var actual = asignaciones[k] ? formatPlaca(asignaciones[k]) : "";
+    var txt = window.prompt("Placa del vehículo para " + r.nombre + "\n(peso de la ruta: " +
+      formatoPeso(pesoRuta(r)) + " kg). Deja vacío para quitar la placa:", actual);
     if (txt === null) { return; }
-    var n = parsePeso(txt);
-    var url = BASE + "/capacidades/" + k + ".json";
-    if (n > 0) {
-      capacidades[k] = n;
-      fetch(url, { method: "PUT", body: JSON.stringify(n) }).catch(function () {});
+    var placa = normPlaca(txt);
+    var urlA = BASE + "/asignaciones/" + hoy() + "/" + k + ".json";
+    if (!placa) {
+      delete asignaciones[k];
+      fetch(urlA, { method: "DELETE" }).catch(function () {});
     } else {
-      delete capacidades[k];
-      fetch(url, { method: "DELETE" }).catch(function () {});
+      if (!flota[placa]) {
+        var c = window.prompt("La placa " + formatPlaca(placa) + " no está registrada.\n" +
+          "¿Cuántos kg puede cargar como máximo? (se guardará para la próxima vez):", "");
+        if (c === null) { return; }
+        var n = parsePeso(c);
+        if (!(n > 0)) { alert("Capacidad no válida. No se guardó la placa."); return; }
+        flota[placa] = n;
+        fetch(BASE + "/flota/" + placa + ".json", { method: "PUT", body: JSON.stringify(n) }).catch(function () {});
+      }
+      asignaciones[k] = placa;
+      fetch(urlA, { method: "PUT", body: JSON.stringify(placa) }).catch(function () {});
     }
-    firmaCap = JSON.stringify(capacidades);
+    firmaCap = firmaFlota();
     redibujarRutasSuave();
+    revisarAlertas();
+  }
+
+  // ---- Administrar flota (lista de placas y su capacidad máxima) ----
+  function abrirFlota() {
+    var velo = document.createElement("div");
+    velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2000;display:flex;align-items:center;justify-content:center;padding:12px;";
+    var caja = document.createElement("div");
+    caja.style.cssText = "background:#fff;border-radius:10px;padding:14px;width:100%;max-width:380px;box-sizing:border-box;font:14px Arial,sans-serif;";
+    var t = document.createElement("div");
+    t.style.cssText = "font-weight:bold;font-size:16px;margin-bottom:6px;";
+    t.textContent = "🚚 Flota: placa y capacidad máxima";
+    var ay = document.createElement("div");
+    ay.style.cssText = "font-size:12px;color:#666;margin-bottom:8px;";
+    ay.textContent = "Una por línea: placa y kg máximos. Ejemplo: ABC-123 ; 1500. Puedes pegar desde Excel.";
+    var ta = document.createElement("textarea");
+    ta.rows = 12;
+    ta.style.cssText = "width:100%;box-sizing:border-box;font:14px monospace;padding:8px;";
+    ta.value = Object.keys(flota).sort().map(function (k) { return formatPlaca(k) + " ; " + flota[k]; }).join("\n");
+    var msg = document.createElement("div");
+    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:4px;";
+    var fila = document.createElement("div");
+    fila.style.cssText = "display:flex;gap:8px;margin-top:8px;";
+    function boton(txt, fondo, color) {
+      var b = document.createElement("button");
+      b.textContent = txt;
+      b.style.cssText = "flex:1;padding:10px;font-size:15px;border:none;border-radius:8px;cursor:pointer;background:" + fondo + ";color:" + color + ";";
+      return b;
+    }
+    var bCan = boton("Cancelar", "#e8eaed", "#202124");
+    var bGua = boton("Guardar", "#1a73e8", "#fff");
+    bCan.onclick = function () { document.body.removeChild(velo); };
+    bGua.onclick = function () {
+      var nueva = {}, malas = 0;
+      ta.value.split(/\r?\n/).forEach(function (l) {
+        if (!l.trim()) { return; }
+        var m = l.match(/^(.*?)[\s;,\t]+(\d[\d.,]*)\s*(?:kg)?\s*$/i);
+        var placa = m ? normPlaca(m[1]) : "";
+        var kg = m ? parsePeso(m[2]) : 0;
+        if (placa && kg > 0) { nueva[placa] = kg; } else { malas++; }
+      });
+      if (malas > 0) { msg.textContent = malas + " línea(s) no se entienden. Usa: ABC-123 ; 1500"; return; }
+      flota = nueva;
+      var cuerpo = Object.keys(nueva).length ? { method: "PUT", body: JSON.stringify(nueva) } : { method: "DELETE" };
+      fetch(BASE + "/flota.json", cuerpo).catch(function () {});
+      firmaCap = firmaFlota();
+      redibujarRutasSuave();
+      revisarAlertas();
+      document.body.removeChild(velo);
+    };
+    fila.appendChild(bCan);
+    fila.appendChild(bGua);
+    [t, ay, ta, msg, fila].forEach(function (e) { caja.appendChild(e); });
+    velo.appendChild(caja);
+    document.body.appendChild(velo);
   }
 
   // ---- Panel de alertas (arriba a la derecha) ----
@@ -1265,8 +1348,8 @@
       var bCSV = document.createElement("button");
       bCSV.textContent = "⬇ CSV (My Maps)";
       var bCap = document.createElement("button");
-      bCap.textContent = "⚖ Capacidad";
-      bCap.onclick = function () { pedirCapacidad(r); };
+      bCap.textContent = "🚚 Placa";
+      bCap.onclick = function () { pedirVehiculo(r); };
       [bAbrir, bCopiar, bCSV, bCap].forEach(function (b) {
         b.style.cssText = "flex:1 1 45%;font-size:12px;padding:6px 4px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;";
       });
@@ -1630,6 +1713,8 @@
       .catch(function () {});
   }
   traerClientes();
+
+  document.getElementById("lnkFlota").onclick = function (e) { e.preventDefault(); abrirFlota(); };
 
   document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
   document.getElementById("btnOlvidar").onclick = function () {
