@@ -61,7 +61,7 @@
   .pin { background: none; border: none; }
   .pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); transition: transform .12s; transform-origin: 50% 100%; }
   .pin.sel svg { transform: scale(1.35); }
-  .etq { display: none; background: rgba(255,255,255,0.95); border: none; font-weight: bold; font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .etq { display: none; background: rgba(255,255,255,0.95); border: none; font-weight: 700; font-size: 12px; color: #202124; max-width: 170px; padding: 2px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
   .zoomCerca .etq { display: block; }
   .etqTu { background: #1a73e8; color: #fff; border: none; font-weight: bold; font-size: 11px; padding: 1px 6px; }
   .etqTu:before { display: none; }
@@ -641,8 +641,9 @@
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, crossOrigin: true, attribution: "&copy; OpenStreetMap"
     }).addTo(mapa);
-    // Los nombres de los clientes aparecen solo al acercar el mapa
-    function revisarZoom() { mapa.getContainer().classList.toggle("zoomCerca", mapa.getZoom() >= 15); }
+    // Los nombres de los clientes aparecen solo al acercar el mapa (zoom 14 o más, igual que en el panel del administrador)
+    var ZOOM_NOMBRES = 14;
+    function revisarZoom() { mapa.getContainer().classList.toggle("zoomCerca", mapa.getZoom() >= ZOOM_NOMBRES); }
     mapa.on("zoomend", revisarZoom);
     revisarZoom();
     mapa.on("click", function () { if (vista === "detalle") { cerrarDetalle(); } });
@@ -653,7 +654,7 @@
       it.marcador = L.marker(it.latlng, { icon: iconoPin(color, it.num, false) }).addTo(mapa);
       it._ico = it.num + "|0";
       it.marcador.on("click", function () { seleccionar(it, true); });
-      it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [14, -22], className: "etq" });
+      it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [12, -22], className: "etq" });
       items.push(it);
       puntos.push(it.latlng);
     });
