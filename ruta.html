@@ -94,6 +94,11 @@
   #mensaje { position: absolute; top: var(--barra); left: 0; right: 0; bottom: 0; background: #fff; display: none; overflow-y: auto; }
   .msgCaja { padding: 26px 20px; font-size: 16px; color: #3c4043; line-height: 1.45; }
   .msgCaja button { margin-top: 14px; padding: 11px 18px; font-size: 15px; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
+
+  /* Saludo de bienvenida */
+  #bienvenida { position: fixed; top: calc(var(--barra) + 12px); left: 50%; transform: translateX(-50%); z-index: 1500;
+                background: #fff; color: #202124; padding: 12px 20px; border-radius: 22px; font-size: 16px; font-weight: bold;
+                box-shadow: 0 3px 12px rgba(0,0,0,.35); max-width: 86%; text-align: center; display: none; }
 </style>
 </head>
 <body>
@@ -108,6 +113,7 @@
     <div id="contenido"></div>
   </div>
   <div id="mensaje"></div>
+  <div id="bienvenida"></div>
 
   <div id="login">
     <form id="formLogin" autocomplete="on">
@@ -146,6 +152,21 @@
   var sel = null;           // cliente seleccionado
   var vista = "lista";      // "lista" o "detalle"
   var estadoSheet = "medio";
+  var nombreAux = "";       // nombre del auxiliar (viene de su perfil)
+
+  // Saludo con el nombre del auxiliar
+  function saludo() { return nombreAux ? "Hola, " + nombreAux + ". " : ""; }
+  function mostrarBienvenida(uid) {
+    if (!nombreAux) { return; }
+    try {
+      if (sessionStorage.getItem("bienvenida|" + uid)) { return; }
+      sessionStorage.setItem("bienvenida|" + uid, "1");
+    } catch (e) {}
+    var b = document.getElementById("bienvenida");
+    b.textContent = "👋 ¡Bienvenido, " + nombreAux + "!";
+    b.style.display = "block";
+    setTimeout(function () { b.style.display = "none"; }, 3500);
+  }
 
   // Guarda en el celular la página y el mapa para que abran sin internet
   if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }
@@ -231,7 +252,7 @@
   };
   document.getElementById("btnSalir").onclick = function () {
     var u = auth.currentUser;
-    try { if (u) { localStorage.removeItem(claveCache(u.uid)); } } catch (e) {}
+    try { if (u) { localStorage.removeItem(claveCache(u.uid)); sessionStorage.removeItem("bienvenida|" + u.uid); } } catch (e) {}
     auth.signOut().then(function () { location.reload(); });
   };
 
@@ -287,14 +308,16 @@
         mostrarMensaje("Tu cuenta está desactivada. Habla con tu administrador.", "Salir", function () { document.getElementById("btnSalir").click(); });
         return null;
       }
+      nombreAux = String(perfil.nombre || "").trim();
       return dbGet("/rutaAux/" + u.uid + ".json").then(function (ruta) {
         if (!ruta || ruta.fecha !== hoy() || !ruta.i) {
           try { localStorage.removeItem(claveCache(u.uid)); } catch (e) {}
           horaCargada = 0;
-          mostrarMensaje("Todavía no tienes una ruta asignada para hoy. Cuando tu administrador te la asigne aparecerá aquí sola.", "Actualizar", reintentar);
+          mostrarMensaje(saludo() + "Todavía no tienes una ruta asignada para hoy. Cuando tu administrador te la asigne aparecerá aquí sola.", "Actualizar", reintentar);
           empezarSondeo(u);
           return null;
         }
+        ruta.nombreAux = nombreAux;
         try { localStorage.setItem(claveCache(u.uid), JSON.stringify(ruta)); } catch (e) {}
         try {
           arrancar(ruta);
@@ -319,12 +342,13 @@
   }
 
   function arrancar(ruta) {
+    if (!nombreAux && ruta.nombreAux) { nombreAux = ruta.nombreAux; }
     horaCargada = ruta.hora || 0;
     datos = { r: ruta.r, c: ruta.c, i: arr(ruta.i).map(function (d) {
       d = arr(d);
       return [d[0], d[1], d[2], arr(d[3]).map(function (c) { return arr(c); })];
     }) };
-    if (datos.i.length === 0) { mostrarMensaje("Tu ruta de hoy no tiene clientes."); return; }
+    if (datos.i.length === 0) { mostrarMensaje(saludo() + "Tu ruta de hoy no tiene clientes."); return; }
     iniciar();
   }
 
@@ -376,7 +400,7 @@
     if (proxima) { return { est: "antes", min: proxima[0] - min }; }
     return { est: "vencida" };
   }
-  function sinTildes(t) { return String(t || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
+  function sinTildes(t) { return String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
   function campoDe(it, prefijo) {
     var t = "";
     it.campos.forEach(function (c) { if (!t && sinTildes(c[0]).indexOf(prefijo) === 0) { t = c[1]; } });
@@ -627,7 +651,7 @@
     barraTxt.innerHTML = "";
     barraTxt.appendChild(document.createTextNode(datos.r));
     peq = document.createElement("small");
-    peq.textContent = datos.i.length + (datos.i.length === 1 ? " parada" : " paradas");
+    peq.textContent = (nombreAux ? "Hola, " + nombreAux + " · " : "") + datos.i.length + (datos.i.length === 1 ? " parada" : " paradas");
     barraTxt.appendChild(peq);
 
     document.getElementById("mensaje").style.display = "none";
@@ -677,6 +701,8 @@
     document.getElementById("btnTodo").onclick = function () {
       window.open(urlRutaCompleta(), "_blank");
     };
+
+    mostrarBienvenida(auth && auth.currentUser ? auth.currentUser.uid : "x");
   }
 
   // Encuadra los puntos en la parte del mapa que no tapa el panel
