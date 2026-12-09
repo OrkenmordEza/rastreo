@@ -9,11 +9,15 @@
 <meta name="theme-color" content="#0f2540">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <style>
   html, body { margin: 0; font-family: Arial, sans-serif; }
   body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-  #barra { flex: none; padding: 10px 14px; color: white; background: #1a73e8; font-size: 17px; font-weight: bold; }
-  #barra small { display: block; font-weight: normal; font-size: 13px; opacity: 0.9; margin-top: 2px; }
+  #barra { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: white; background: #1a73e8; font-size: 17px; font-weight: bold; }
+  #barraTxt { flex: 1; min-width: 0; }
+  #barraTxt small { display: block; font-weight: normal; font-size: 13px; opacity: 0.9; margin-top: 2px; }
+  #btnSalir { flex: none; font-size: 13px; padding: 7px 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
   #acciones { flex: none; display: flex; gap: 8px; padding: 8px 10px; background: #f1f3f4; }
   #acciones button { flex: 1; font-size: 14px; padding: 10px 6px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
   #acciones button.gris { background: #5f6368; }
@@ -22,8 +26,6 @@
   #aviso { padding: 8px 12px; font-size: 13px; color: #b06000; background: #fef7e0; }
   .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eee; cursor: pointer; }
   .item:active { background: #e8f0fe; }
-  .item.hecho { opacity: 0.6; background: #f6fbf7; }
-  .item.hecho .nombre { text-decoration: line-through; }
   .num { flex: none; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 13px; font-weight: bold; text-align: center; line-height: 26px; }
   .nombre { font-size: 15px; font-weight: bold; color: #202124; }
   .sub { font-size: 13px; color: #5f6368; margin-top: 2px; }
@@ -40,15 +42,22 @@
   .f-et { flex: none; width: 82px; font-size: 12px; font-weight: bold; color: #5f6368; }
   .f-va { flex: 1; font-size: 13px; line-height: 1.3; }
   .f-nav { width: 100%; margin-top: 8px; padding: 9px; font-size: 14px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
-  .f-ok { width: 100%; margin-top: 6px; padding: 11px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background: #188038; color: white; }
-  .f-ok.deshacer { background: #5f6368; font-weight: normal; }
-  #sync { flex: none; display: none; padding: 6px 12px; font-size: 13px; font-weight: bold; background: #fef7e0; color: #b06000; }
-  #sync.ok { background: #e6f4ea; color: #188038; }
+
+  /* Inicio de sesión */
+  #login { position: fixed; inset: 0; z-index: 5000; background: #0f2540; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #login form { background: #fff; border-radius: 12px; padding: 22px 18px; width: 100%; max-width: 340px; box-sizing: border-box; text-align: center; }
+  #login h2 { margin: 8px 0 2px 0; font-size: 20px; }
+  #login .ay { font-size: 13px; color: #5f6368; margin-bottom: 6px; }
+  #login input { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 12px 10px; font-size: 16px; border: 1px solid #ccd4df; border-radius: 8px; }
+  #login button { width: 100%; margin-top: 14px; padding: 12px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
+  #login button:disabled { opacity: 0.55; }
+  #loginMsg { font-size: 13px; color: #d93025; min-height: 18px; margin-top: 10px; }
+  .msgCaja { padding: 22px 18px; font-size: 16px; color: #3c4043; line-height: 1.45; }
+  .msgCaja button { margin-top: 14px; padding: 11px 16px; font-size: 15px; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
 </style>
 </head>
 <body>
-  <div id="barra">Cargando ruta...</div>
-  <div id="sync"></div>
+  <div id="barra"><div id="barraTxt">Cargando ruta...</div><button id="btnSalir" style="display:none">Salir</button></div>
   <div id="acciones">
     <button id="btnYo" class="gris">📍 Mi ubicación</button>
     <button id="btnTodo">🧭 Ruta completa en Google Maps</button>
@@ -56,32 +65,26 @@
   <div id="mapa"></div>
   <div id="lista"></div>
 
+  <div id="login">
+    <form id="formLogin" autocomplete="on">
+      <svg width="46" height="46" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0f2540"/><path d="M21 50V14H35a10.5 10.5 0 0 1 0 21H21" fill="none" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 35L45 50" fill="none" stroke="#7fb2ee" stroke-width="4.6" stroke-linecap="round"/><circle cx="21" cy="50" r="4.2" fill="#ffffff"/><circle cx="46" cy="51" r="4.6" fill="#7fb2ee"/></svg>
+      <h2>Ruteka</h2>
+      <div class="ay">Inicia sesión para ver tu ruta</div>
+      <input id="loginUser" type="text" placeholder="Usuario" autocomplete="username" autocapitalize="none" autocorrect="off" required>
+      <input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+      <button id="btnLogin" type="submit">Entrar</button>
+      <div id="loginMsg"></div>
+    </form>
+  </div>
+
 <script>
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
-  var COLOR_HECHO = "#188038";
-
-  // ---------- Leer los datos que vienen dentro del enlace ----------
-  function base64UrlABytes(t) {
-    t = t.replace(/-/g, "+").replace(/_/g, "/");
-    while (t.length % 4) { t += "="; }
-    var s = atob(t);
-    var b = new Uint8Array(s.length);
-    for (var i = 0; i < s.length; i++) { b[i] = s.charCodeAt(i); }
-    return b;
-  }
-
-  async function desempaquetar(t) {
-    var tipo = t.charAt(0);
-    var bytes = base64UrlABytes(t.slice(1));
-    if (tipo === "z") {
-      var ds = new DecompressionStream("gzip");
-      var w = ds.writable.getWriter();
-      w.write(bytes);
-      w.close();
-      bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
-    }
-    return JSON.parse(new TextDecoder().decode(bytes));
-  }
+  var FB_CONFIG = {
+    apiKey: "AIzaSyBaaQHNiZIt93E3_Z2paaVysCTDbojO37Q",
+    authDomain: "rastreo-auxiliares.firebaseapp.com",
+    projectId: "rastreo-auxiliares",
+    appId: "1:1090248557297:web:ccc642175abcdc5b9f1f50"
+  };
 
   var datos = null;
   var mapa = null;
@@ -92,43 +95,178 @@
   var primerFix = true;
   var ultimaTabla = 0;
   var peq = null;
+  var horaCargada = 0;      // marca de la ruta mostrada, para detectar cambios del administrador
+  var sondeo = null;
+  var auth = null;
   var lista = document.getElementById("lista");
+  var barraTxt = document.getElementById("barraTxt");
 
-  function mostrarError(texto) {
-    document.getElementById("barra").textContent = "Mi ruta";
-    document.getElementById("mapa").style.display = "none";
-    document.getElementById("acciones").style.display = "none";
-    lista.style.flex = "1";
-    lista.innerHTML = '<div style="padding:20px;font-size:16px;color:#d93025;">' + texto + '</div>';
-  }
+  // Guarda en el celular la página y el mapa para que abran sin internet
+  if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }
 
-  (async function () {
-    var token = location.hash.slice(1);
-    if (!token) { mostrarError("Este enlace está incompleto. Pide que te lo vuelvan a enviar."); return; }
-    try {
-      datos = await desempaquetar(token);
-    } catch (e) {
-      mostrarError("No pude leer este enlace. Pide que te lo vuelvan a enviar completo.");
-      return;
-    }
-    if (!datos || !datos.i || datos.i.length === 0) {
-      mostrarError("Esta ruta no tiene clientes.");
-      return;
-    }
-    iniciar();
-  })();
-
-  // ---------- Claves para guardar las entregas (iguales en el index) ----------
   function hoy() {
     var d = new Date();
     return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
   }
-  function claveRuta(s) { return String(s || "").replace(/[^A-Za-z0-9]/g, "_"); }
-  function claveCliente(nombre, lat, lng) {
-    var h = 0, s = String(nombre);
-    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
-    var f = function (n) { return n.toFixed(4).replace("-", "m").replace(".", "p"); };
-    return f(lat) + "__" + f(lng) + "__" + (h >>> 0).toString(36);
+  function aEmail(t) {
+    t = String(t || "").trim().toLowerCase();
+    if (t.indexOf("@") >= 0) { return t; }
+    return t.replace(/[^a-z0-9._-]/g, "") + "@ruteka.app";
+  }
+  function textoErrorAuth(e) {
+    var c = e && e.code || "";
+    if (c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/user-not-found" || c === "auth/invalid-login-credentials") { return "Usuario o contraseña incorrectos."; }
+    if (c === "auth/too-many-requests") { return "Demasiados intentos. Espera unos minutos."; }
+    if (c === "auth/network-request-failed") { return "No hay conexión a internet."; }
+    if (c === "auth/invalid-email") { return "El usuario no es válido."; }
+    if (c === "auth/user-disabled") { return "Esta cuenta está deshabilitada."; }
+    return "No se pudo iniciar sesión.";
+  }
+
+  // ---------- Mensajes en pantalla ----------
+  function mostrarMensaje(texto, botonTxt, botonFn) {
+    barraTxt.textContent = "Mi ruta";
+    document.getElementById("mapa").style.display = "none";
+    document.getElementById("acciones").style.display = "none";
+    lista.style.flex = "1";
+    lista.innerHTML = "";
+    var d = document.createElement("div");
+    d.className = "msgCaja";
+    d.textContent = texto;
+    if (botonTxt) {
+      d.appendChild(document.createElement("br"));
+      var b = document.createElement("button");
+      b.textContent = botonTxt;
+      b.onclick = botonFn;
+      d.appendChild(b);
+    }
+    lista.appendChild(d);
+  }
+
+  // ---------- Base de datos (con el token de la sesión) ----------
+  function dbGet(ruta) {
+    var u = auth.currentUser;
+    return u.getIdToken().then(function (t) {
+      return fetch(BASE + ruta + "?auth=" + encodeURIComponent(t));
+    }).then(function (r) {
+      if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+      return r.json();
+    });
+  }
+
+  function arr(x) {
+    if (Array.isArray(x)) { return x; }
+    if (!x || typeof x !== "object") { return []; }
+    return Object.keys(x).sort(function (a, b) { return a - b; }).map(function (k) { return x[k]; });
+  }
+  function claveCache(uid) { return "rutaLocal|" + uid; }
+
+  // ---------- Inicio de sesión ----------
+  function mostrarLogin() {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("btnSalir").style.display = "none";
+  }
+  document.getElementById("formLogin").onsubmit = function (e) {
+    e.preventDefault();
+    if (!auth) { return; }
+    var b = document.getElementById("btnLogin");
+    var msg = document.getElementById("loginMsg");
+    msg.textContent = "";
+    b.disabled = true; b.textContent = "Entrando...";
+    auth.signInWithEmailAndPassword(aEmail(document.getElementById("loginUser").value), document.getElementById("loginPass").value)
+      .catch(function (err) { msg.textContent = textoErrorAuth(err); })
+      .then(function () { b.disabled = false; b.textContent = "Entrar"; });
+  };
+  document.getElementById("btnSalir").onclick = function () {
+    var u = auth.currentUser;
+    try { if (u) { localStorage.removeItem(claveCache(u.uid)); } } catch (e) {}
+    auth.signOut().then(function () { location.reload(); });
+  };
+
+  if (typeof firebase === "undefined") {
+    document.getElementById("login").style.display = "none";
+    mostrarMensaje("No se pudo cargar el inicio de sesión. Abre esta página una vez con internet.", "Reintentar", function () { location.reload(); });
+  } else {
+    firebase.initializeApp(FB_CONFIG);
+    auth = firebase.auth();
+    var uidActual = null;
+    auth.onAuthStateChanged(function (u) {
+      if (!u) { uidActual = null; mostrarLogin(); return; }
+      document.getElementById("login").style.display = "none";
+      document.getElementById("btnSalir").style.display = "inline-block";
+      if (u.uid === uidActual) { return; }
+      uidActual = u.uid;
+      cargarRuta(u);
+    });
+  }
+
+  // ---------- Cargar la ruta asignada al auxiliar ----------
+  function usarCache(u) {
+    try {
+      var c = JSON.parse(localStorage.getItem(claveCache(u.uid)) || "null");
+      if (c && c.fecha === hoy() && c.i) { arrancar(c); return true; }
+    } catch (e) {}
+    return false;
+  }
+
+  function empezarSondeo(u) {
+    clearInterval(sondeo);
+    // Cada minuto revisa si el administrador asignó o cambió la ruta
+    sondeo = setInterval(function () {
+      if (!navigator.onLine) { return; }
+      dbGet("/rutaAux/" + u.uid + ".json").then(function (r) {
+        var valida = r && r.fecha === hoy() && r.i;
+        if (valida && r.hora !== horaCargada) { location.reload(); }
+        if (!valida && horaCargada) { location.reload(); }
+      }).catch(function (e) { if (e && (e.status === 401 || e.status === 403)) { location.reload(); } });
+    }, 60000);
+  }
+
+  function cargarRuta(u) {
+    barraTxt.textContent = "Cargando ruta...";
+    var reintentar = function () { location.reload(); };
+    dbGet("/usuarios/" + u.uid + ".json").then(function (perfil) {
+      if (!perfil) {
+        mostrarMensaje("Esta cuenta no está habilitada como auxiliar. Si eres administrador, entra por index.html.", "Salir", function () { document.getElementById("btnSalir").click(); });
+        return null;
+      }
+      if (perfil.activo !== true) {
+        try { localStorage.removeItem(claveCache(u.uid)); } catch (e) {}
+        mostrarMensaje("Tu cuenta está desactivada. Habla con tu administrador.", "Salir", function () { document.getElementById("btnSalir").click(); });
+        return null;
+      }
+      return dbGet("/rutaAux/" + u.uid + ".json").then(function (ruta) {
+        if (!ruta || ruta.fecha !== hoy() || !ruta.i) {
+          try { localStorage.removeItem(claveCache(u.uid)); } catch (e) {}
+          horaCargada = 0;
+          mostrarMensaje("Todavía no tienes una ruta asignada para hoy. Cuando tu administrador te la asigne aparecerá aquí sola.", "Actualizar", reintentar);
+          empezarSondeo(u);
+          return null;
+        }
+        try { localStorage.setItem(claveCache(u.uid), JSON.stringify(ruta)); } catch (e) {}
+        arrancar(ruta);
+        empezarSondeo(u);
+      });
+    }).catch(function (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        mostrarMensaje("No tienes acceso a esta ruta. Habla con tu administrador.", "Salir", function () { document.getElementById("btnSalir").click(); });
+        return;
+      }
+      // Sin internet: se usa la última ruta guardada en este celular (solo si es de hoy)
+      if (!usarCache(u)) {
+        mostrarMensaje("No se pudo cargar tu ruta. Revisa tu internet e inténtalo otra vez.", "Reintentar", reintentar);
+      }
+    });
+  }
+
+  function arrancar(ruta) {
+    horaCargada = ruta.hora || 0;
+    datos = { r: ruta.r, c: ruta.c, i: arr(ruta.i).map(function (d) {
+      d = arr(d);
+      return [d[0], d[1], d[2], arr(d[3]).map(function (c) { return arr(c); })];
+    }) };
+    if (datos.i.length === 0) { mostrarMensaje("Tu ruta de hoy no tiene clientes."); return; }
+    iniciar();
   }
 
   // ---------- Horarios de entrega (VH) ----------
@@ -179,11 +317,15 @@
     if (proxima) { return { est: "antes", min: proxima[0] - min }; }
     return { est: "vencida" };
   }
-  function vhDe(it) {
+  function campoDe(it, prefijo) {
     var t = "";
-    it.campos.forEach(function (c) { if (!t && String(c[0]).toUpperCase() === "VH") { t = c[1]; } });
+    it.campos.forEach(function (c) {
+      if (!t && String(c[0]).toUpperCase().replace(/[ÁÀ]/g, "A").indexOf(prefijo) === 0) { t = c[1]; }
+    });
     return t;
   }
+  function vhDe(it) { return campoDe(it, "VH"); }
+  function direccionDe(it) { return campoDe(it, "DIRECCION"); }
   function durar(min) {
     return min >= 60 ? Math.floor(min / 60) + " h " + (min % 60) + " min" : min + " min";
   }
@@ -195,96 +337,18 @@
       'fill="' + c + '" stroke="white" stroke-width="2"/>' +
       '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
   }
-
-  function insignia(est) {
-    if (!est || !ESTADOS[est]) { return ""; }
-    return '<span style="position:absolute;top:-6px;left:-9px;min-width:16px;height:16px;line-height:16px;border-radius:50%;background:' +
-      ESTADOS[est].color + ';color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + ESTADOS[est].simbolo + '</span>';
-  }
-
-  function iconoPin(c, est) {
-    return L.divIcon({ className: "pin", html: svgPin(c, 28, 38) + insignia(est),
+  function iconoPin(c) {
+    return L.divIcon({ className: "pin", html: svgPin(c, 28, 38),
                        iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32] });
   }
-
   function textoSobre(c) {
     var r = parseInt(c.substr(1, 2), 16);
     var g = parseInt(c.substr(3, 2), 16);
     var b = parseInt(c.substr(5, 2), 16);
     return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#202124" : "#ffffff";
   }
-
   function urlNavegar(latlng) {
     return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + latlng.lat + "," + latlng.lng;
-  }
-
-  var ESTADOS = {
-    atendido:     { txt: "Atendido",     icono: "✅", simbolo: "✓", color: "#188038" },
-    ajuste:       { txt: "Ajuste",       icono: "🛠", simbolo: "A", color: "#0288d1" },
-    reprogramado: { txt: "Reprogramado", icono: "🔁", simbolo: "↻", color: "#e37400" },
-    no_entregado: { txt: "No entregado", icono: "❌", simbolo: "✕", color: "#d93025" }
-  };
-
-  // Caja con los 4 estados + observación (se usa dentro de la ficha del cliente)
-  function crearCajaEstado(onGuardar, onQuitar) {
-    var caja = document.createElement("div");
-    caja.style.cssText = "margin:8px 0 4px 0;padding-top:8px;border-top:1px solid #eee;";
-    var et = document.createElement("div");
-    et.style.cssText = "font-size:11px;color:#777;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:5px;";
-    et.textContent = "Estado de la entrega";
-    var grid = document.createElement("div");
-    grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
-    var sel = "", botones = {};
-    function pintar() {
-      Object.keys(botones).forEach(function (k) {
-        var on = (k === sel), c = ESTADOS[k].color;
-        botones[k].style.cssText = "padding:8px 4px;font-size:13px;font-weight:bold;border-radius:8px;cursor:pointer;border:2px solid " +
-          c + ";background:" + (on ? c : "#fff") + ";color:" + (on ? "#fff" : c) + ";";
-      });
-    }
-    Object.keys(ESTADOS).forEach(function (k) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = ESTADOS[k].icono + " " + ESTADOS[k].txt;
-      b.onclick = function () { sel = k; pintar(); };
-      botones[k] = b;
-      grid.appendChild(b);
-    });
-    var ta = document.createElement("textarea");
-    ta.rows = 2;
-    ta.placeholder = "Observación (opcional)";
-    ta.style.cssText = "width:100%;box-sizing:border-box;margin-top:6px;padding:6px;font:13px Arial,sans-serif;border:1px solid #bbb;border-radius:6px;resize:vertical;";
-    ta.addEventListener("keydown", function (e) { e.stopPropagation(); });
-    var msg = document.createElement("div");
-    msg.style.cssText = "font-size:12px;color:#d93025;min-height:14px;";
-    var fila = document.createElement("div");
-    fila.style.cssText = "display:flex;gap:6px;margin-top:2px;";
-    var bG = document.createElement("button");
-    bG.type = "button";
-    bG.textContent = "Guardar estado";
-    bG.style.cssText = "flex:1;padding:9px;font-size:14px;font-weight:bold;border:none;border-radius:8px;background:#1a73e8;color:#fff;cursor:pointer;";
-    var bQ = document.createElement("button");
-    bQ.type = "button";
-    bQ.textContent = "Quitar";
-    bQ.style.cssText = "padding:9px 12px;font-size:14px;border:none;border-radius:8px;background:#e8eaed;color:#202124;cursor:pointer;display:none;";
-    bG.onclick = function () {
-      if (!sel) { msg.textContent = "Elige un estado."; return; }
-      msg.textContent = "";
-      onGuardar(sel, ta.value.trim());
-    };
-    bQ.onclick = function () { onQuitar(); };
-    fila.appendChild(bG);
-    fila.appendChild(bQ);
-    [et, grid, ta, msg, fila].forEach(function (e) { caja.appendChild(e); });
-    function refrescar(estado, obs) {
-      sel = ESTADOS[estado] ? estado : "";
-      ta.value = obs || "";
-      bQ.style.display = sel ? "block" : "none";
-      msg.textContent = "";
-      pintar();
-    }
-    refrescar("", "");
-    return { el: caja, refrescar: refrescar };
   }
 
   function armarFicha(it) {
@@ -316,14 +380,6 @@
       div.appendChild(fila);
     });
 
-    var cs = crearCajaEstado(
-      function (est, obs) { guardar(it, est, obs); it.marcador.closePopup(); },
-      function () { guardar(it, "", ""); it.marcador.closePopup(); }
-    );
-    it.caja = cs;
-    cs.refrescar(it.estado, it.obs);
-    div.appendChild(cs.el);
-
     var nav = document.createElement("button");
     nav.className = "f-nav";
     nav.textContent = "🧭 Navegar hasta aquí";
@@ -332,147 +388,8 @@
     return div;
   }
 
-  // ---------- Entregas ----------
-  function aplicar(it, estado, obs) {
-    it.estado = estado || "";
-    it.obs = obs || "";
-    it.hecho = !!it.estado;
-  }
-
-  function refrescarPin(it) {
-    it.marcador.setIcon(iconoPin(color, it.estado));
-  }
-
   function actualizarBarra() {
-    var ent = items.filter(function (i) { return i.estado === "atendido" || i.estado === "ajuste"; }).length;
-    var sin = items.filter(function (i) { return i.estado === "reprogramado" || i.estado === "no_entregado"; }).length;
-    peq.textContent = items.length + " paradas  ·  " + ent + " de " + items.length + " entregadas" +
-      (sin ? "  ·  " + sin + " sin entregar" : "");
-  }
-
-  function guardar(it, estado, obs) {
-    var hora = Date.now();
-    aplicar(it, estado, obs);
-    it.hora = estado ? hora : undefined;
-    it.tocado = hora;
-    refrescarPin(it);
-    it.caja.refrescar(it.estado, it.obs);
-    actualizarBarra();
-    dibujarLista();
-    cachearEstados();
-    // Se envía ya; si no hay señal queda en el celular y se manda solo después (con la hora real)
-    encolar(urlItem(it), estado ? "PUT" : "DELETE",
-            estado ? JSON.stringify({ hora: hora, estado: estado, obs: obs || "" }) : null);
-  }
-
-  // Trae lo marcado (por ti o por otro dispositivo) y lo refleja
-  function traerEntregas() {
-    fetch(BASE + "/entregas/" + hoy() + "/" + claveRuta(datos.r) + ".json")
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        d = d || {};
-        var cambio = false;
-        var pend = {};
-        leerCola().forEach(function (o) { pend[o.url] = true; });
-        items.forEach(function (it) {
-          if (Date.now() - (it.tocado || 0) < 6000 || pend[urlItem(it)]) { return; }
-          var v = d[it.clave];
-          var est = v ? (ESTADOS[v.estado] ? v.estado : "atendido") : "";
-          var obs = (v && v.obs) ? v.obs : "";
-          if (est !== it.estado || obs !== it.obs) {
-            aplicar(it, est, obs);
-            it.hora = v ? v.hora : undefined;
-            refrescarPin(it);
-            it.caja.refrescar(est, obs);
-            cambio = true;
-          }
-        });
-        if (cambio) { actualizarBarra(); dibujarLista(); cachearEstados(); }
-      })
-      .catch(function () {});
-  }
-
-// ---------- Modo sin internet: los cambios esperan en el celular y se envían solos ----------
-  var CLAVE_COLA = "colaEstados";
-  var vaciando = false, fallando = false, prevPend = 0, syncTimer = null;
-
-  function leerCola() {
-    try { return JSON.parse(localStorage.getItem(CLAVE_COLA) || "[]"); } catch (e) { return []; }
-  }
-  function escribirCola(c) {
-    try { localStorage.setItem(CLAVE_COLA, JSON.stringify(c)); } catch (e) {}
-  }
-  function urlItem(it) {
-    return BASE + "/entregas/" + hoy() + "/" + claveRuta(datos.r) + "/" + it.clave + ".json";
-  }
-  function encolar(url, metodo, cuerpo) {
-    var c = leerCola().filter(function (o) { return o.url !== url; });
-    c.push({ url: url, metodo: metodo, cuerpo: cuerpo, ts: Date.now() });
-    escribirCola(c);
-    actualizarSync();
-    vaciarCola();
-  }
-  function vaciarCola() {
-    if (vaciando) { return; }
-    var c = leerCola();
-    if (c.length === 0) { actualizarSync(); return; }
-    vaciando = true;
-    var op = c[0];
-    fetch(op.url, op.metodo === "PUT" ? { method: "PUT", body: op.cuerpo } : { method: "DELETE" })
-      .then(function (r) {
-        if (!r.ok) { throw new Error("no guardó"); }
-        escribirCola(leerCola().filter(function (o) { return !(o.url === op.url && o.ts === op.ts); }));
-        fallando = false;
-        vaciando = false;
-        actualizarSync();
-        vaciarCola();
-      })
-      .catch(function () { fallando = true; vaciando = false; actualizarSync(); });
-  }
-  function actualizarSync() {
-    var el = document.getElementById("sync");
-    var n = leerCola().length;
-    if (n > 0) {
-      clearTimeout(syncTimer);
-      el.className = "";
-      el.style.display = "block";
-      el.textContent = (fallando || !navigator.onLine)
-        ? "📴 Sin conexión · " + n + " cambio(s) por enviar. Se enviarán solos al volver la señal."
-        : "⏳ Enviando " + n + " cambio(s)...";
-    } else if (prevPend > 0) {
-      el.className = "ok";
-      el.style.display = "block";
-      el.textContent = "✅ Todo sincronizado";
-      clearTimeout(syncTimer);
-      syncTimer = setTimeout(function () { el.style.display = "none"; }, 3000);
-    }
-    prevPend = n;
-  }
-
-  // Copia local de los estados de hoy, para que sigan viéndose si se recarga la página sin señal
-  function claveCache() { return "estLocal|" + hoy() + "|" + claveRuta(datos.r); }
-  function cachearEstados() {
-    var o = {};
-    items.forEach(function (it) { if (it.estado) { o[it.clave] = { estado: it.estado, obs: it.obs, hora: it.hora }; } });
-    try { localStorage.setItem(claveCache(), JSON.stringify(o)); } catch (e) {}
-  }
-  function cargarCacheEstados() {
-    try {
-      Object.keys(localStorage).forEach(function (k) {
-        if (k.indexOf("estLocal|") === 0 && k.indexOf("estLocal|" + hoy() + "|") !== 0) { localStorage.removeItem(k); }
-      });
-    } catch (e) {}
-    var o = {};
-    try { o = JSON.parse(localStorage.getItem(claveCache()) || "{}"); } catch (e) {}
-    items.forEach(function (it) {
-      var v = o[it.clave];
-      if (v && ESTADOS[v.estado]) {
-        aplicar(it, v.estado, v.obs);
-        it.hora = v.hora;
-        refrescarPin(it);
-        it.caja.refrescar(it.estado, it.obs);
-      }
-    });
+    peq.textContent = items.length + (items.length === 1 ? " parada" : " paradas");
   }
 
   function dibujarLista() {
@@ -483,21 +400,19 @@
       aviso.textContent = "Activa la ubicación del celular para ver qué cliente te queda más cerca.";
       lista.appendChild(aviso);
     }
-    var pendientes = items.filter(function (i) { return !i.hecho; });
-    var hechos = items.filter(function (i) { return i.hecho; });
-    if (miPos) { pendientes.sort(function (a, b) { return a.dist - b.dist; }); }
-    var orden = pendientes.concat(hechos);
+    var orden = items.slice();
+    if (miPos) { orden.sort(function (a, b) { return a.dist - b.dist; }); }
     var ahora = new Date();
 
     orden.forEach(function (it, idx) {
       var fila = document.createElement("div");
-      fila.className = "item" + (it.hecho ? " hecho" : "");
+      fila.className = "item";
 
       var num = document.createElement("div");
       num.className = "num";
-      num.style.background = it.hecho ? ESTADOS[it.estado].color : color;
-      num.style.color = it.hecho ? "#ffffff" : textoSobre(color);
-      num.textContent = it.hecho ? ESTADOS[it.estado].simbolo : idx + 1;
+      num.style.background = color;
+      num.style.color = textoSobre(color);
+      num.textContent = idx + 1;
 
       var caja = document.createElement("div");
       var nom = document.createElement("div");
@@ -505,10 +420,16 @@
       nom.textContent = it.nombre;
       caja.appendChild(nom);
 
+      var dir = direccionDe(it);
+      if (dir) {
+        var d = document.createElement("div");
+        d.className = "sub";
+        d.textContent = dir;
+        caja.appendChild(d);
+      }
+
       var partes = [];
-      if (it.hecho) {
-        partes.push(ESTADOS[it.estado].txt + (it.obs ? ": " + it.obs : ""));
-      } else if (it.min !== undefined) {
+      if (it.min !== undefined) {
         partes.push("≈ " + it.min + " min · " + it.km + " km");
       } else if (miPos) {
         partes.push((it.dist / 1000).toFixed(1) + " km en línea recta");
@@ -522,16 +443,14 @@
         caja.appendChild(sub);
       }
 
-      if (!it.hecho) {
-        var ev = estadoVH(vh, ahora);
-        if (ev && ev.est !== "ok") {
-          var chip = document.createElement("span");
-          chip.className = "vh " + (ev.est === "vencida" ? "vencida" : ev.est === "por" ? "por" : "antes");
-          if (ev.est === "vencida") { chip.textContent = "⛔ Horario vencido"; }
-          else if (ev.est === "por") { chip.textContent = "⏰ Vence en " + durar(ev.min); }
-          else { chip.textContent = "🕐 Abre en " + durar(ev.min); }
-          caja.appendChild(chip);
-        }
+      var ev = estadoVH(vh, ahora);
+      if (ev && ev.est !== "ok") {
+        var chip = document.createElement("span");
+        chip.className = "vh " + (ev.est === "vencida" ? "vencida" : ev.est === "por" ? "por" : "antes");
+        if (ev.est === "vencida") { chip.textContent = "⛔ Horario vencido"; }
+        else if (ev.est === "por") { chip.textContent = "⏰ Vence en " + durar(ev.min); }
+        else { chip.textContent = "🕐 Abre en " + durar(ev.min); }
+        caja.appendChild(chip);
       }
 
       fila.appendChild(num);
@@ -544,16 +463,18 @@
     });
   }
 
-  // ---------- Inicio ----------
+  // ---------- Inicio del mapa ----------
   function iniciar() {
     if (/^#[0-9a-fA-F]{6}$/.test(datos.c)) { color = datos.c; }
-    var barra = document.getElementById("barra");
-    barra.style.background = color;
-    barra.style.color = textoSobre(color);
-    barra.innerHTML = "";
-    barra.appendChild(document.createTextNode(datos.r));
+    barraTxt.parentNode.style.background = color;
+    barraTxt.parentNode.style.color = textoSobre(color);
+    barraTxt.innerHTML = "";
+    barraTxt.appendChild(document.createTextNode(datos.r));
     peq = document.createElement("small");
-    barra.appendChild(peq);
+    barraTxt.appendChild(peq);
+    document.getElementById("mapa").style.display = "";
+    document.getElementById("acciones").style.display = "";
+    lista.style.flex = "";
 
     mapa = L.map("mapa", { zoomControl: false });
     L.control.zoom({ position: "bottomright" }).addTo(mapa);
@@ -563,8 +484,7 @@
 
     var puntos = [];
     datos.i.forEach(function (d) {
-      var it = { nombre: d[0], latlng: L.latLng(d[1], d[2]), campos: d[3] || [], hecho: false, estado: "", obs: "", tocado: 0 };
-      it.clave = claveCliente(it.nombre, d[1], d[2]);
+      var it = { nombre: d[0], latlng: L.latLng(d[1], d[2]), campos: d[3] || [] };
       it.marcador = L.marker(it.latlng, { icon: iconoPin(color) }).addTo(mapa);
       it.marcador.bindPopup(armarFicha(it), { maxWidth: 290, minWidth: 220 });
       it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [10, -18], className: "etq" });
@@ -574,18 +494,8 @@
     mapa.fitBounds(puntos, { padding: [50, 50], maxZoom: 16 });
     setTimeout(function () { mapa.invalidateSize(); }, 300);
 
-    cargarCacheEstados();
     actualizarBarra();
     dibujarLista();
-    traerEntregas();
-    setInterval(traerEntregas, 8000);
-
-    // Modo sin internet: reintenta enviar lo pendiente y guarda la página en el celular
-    window.addEventListener("online", vaciarCola);
-    window.addEventListener("offline", actualizarSync);
-    setInterval(vaciarCola, 15000);
-    vaciarCola();
-    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }
     setInterval(dibujarLista, 60000); // para que los horarios VH se actualicen solos
 
     if (navigator.geolocation) {
@@ -649,10 +559,9 @@
       .catch(function () { ultimaTabla = Date.now() - 60000; });
   }
 
-  // Ruta completa en Google Maps (solo los pendientes), empezando por el más cercano
+  // Ruta completa en Google Maps, empezando por el cliente más cercano
   function urlRutaCompleta() {
-    var pendientes = items.filter(function (i) { return !i.hecho; });
-    if (pendientes.length === 0) { pendientes = items.slice(); }
+    var pendientes = items.slice();
     var orden = [];
     var actual = miPos;
     while (pendientes.length > 0) {
