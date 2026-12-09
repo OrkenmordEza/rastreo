@@ -1,5 +1,5 @@
 // Guarda en el celular lo necesario para que la página de la ruta abra sin internet
-var CACHE = "ruta-v2";
+var CACHE = "ruta-v3";
 var RUTA = new URL("ruta.html", self.location).href;
 var BASICOS = [
   RUTA,
