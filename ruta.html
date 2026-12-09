@@ -12,38 +12,77 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <style>
-  html, body { margin: 0; font-family: Arial, sans-serif; }
-  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-  #barra { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: white; background: #1a73e8; font-size: 17px; font-weight: bold; }
-  #barraTxt { flex: 1; min-width: 0; }
-  #barraTxt small { display: block; font-weight: normal; font-size: 13px; opacity: 0.9; margin-top: 2px; }
-  #btnSalir { flex: none; font-size: 13px; padding: 7px 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
-  #acciones { flex: none; display: flex; gap: 8px; padding: 8px 10px; background: #f1f3f4; }
-  #acciones button { flex: 1; font-size: 14px; padding: 10px 6px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
-  #acciones button.gris { background: #5f6368; }
-  #mapa { flex: 1 1 50%; min-height: 200px; }
-  #lista { flex: 1 1 40%; overflow-y: auto; background: white; border-top: 1px solid #ddd; }
-  #aviso { padding: 8px 12px; font-size: 13px; color: #b06000; background: #fef7e0; }
-  .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eee; cursor: pointer; }
-  .item:active { background: #e8f0fe; }
-  .num { flex: none; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 13px; font-weight: bold; text-align: center; line-height: 26px; }
-  .nombre { font-size: 15px; font-weight: bold; color: #202124; }
-  .sub { font-size: 13px; color: #5f6368; margin-top: 2px; }
-  .vh { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 8px; font-size: 12px; font-weight: bold; }
+  :root { --barra: 56px; }
+  html, body { margin: 0; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #202124; }
+  body { position: relative; height: 100vh; height: 100dvh; overflow: hidden; background: #e8eaed; }
+  button { font-family: inherit; }
+
+  /* Barra superior compacta */
+  #barra { position: absolute; top: 0; left: 0; right: 0; height: var(--barra); box-sizing: border-box; z-index: 1200;
+           display: flex; align-items: center; gap: 10px; padding: 0 12px 0 14px; color: white; background: #1a73e8; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+  #barraTxt { flex: 1; min-width: 0; font-size: 17px; font-weight: bold; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #barraTxt small { display: block; font-weight: normal; font-size: 12px; opacity: .9; }
+  #btnSalir { flex: none; font-size: 13px; padding: 7px 12px; border: 1px solid currentColor; border-radius: 16px; background: transparent; color: inherit; cursor: pointer; }
+
+  /* Mapa a pantalla completa */
+  #mapa { position: absolute; top: var(--barra); left: 0; right: 0; bottom: 0; }
+  #flot { position: absolute; top: calc(var(--barra) + 10px); left: 10px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
+  .fb { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: none; border-radius: 22px; padding: 10px 15px; font-size: 14px; font-weight: bold;
+        color: #202124; box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: pointer; }
+  .fb:active { background: #e8f0fe; }
+  .leaflet-top.leaflet-right { top: calc(var(--barra) + 4px); }
+  .leaflet-control-attribution { font-size: 9px; opacity: .8; }
+
+  /* Panel inferior deslizable */
+  #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1100; background: #fff; border-radius: 18px 18px 0 0;
+           box-shadow: 0 -3px 14px rgba(0,0,0,.28); display: flex; flex-direction: column; height: 40%; transition: height .18s ease; }
+  #sheet.arrastrando { transition: none; }
+  #asa { flex: none; padding: 8px 16px 8px 16px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #asa .grip { width: 42px; height: 5px; border-radius: 3px; background: #c4c7c5; margin: 0 auto 7px auto; }
+  #asa .res { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #asa .res small { font-weight: normal; color: #5f6368; font-size: 13px; }
+  #contenido { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border-top: 1px solid #eee; }
+
+  #aviso { padding: 8px 14px; font-size: 13px; color: #b06000; background: #fef7e0; }
+  .item { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #eee; cursor: pointer; }
+  .item:active, .item.sel { background: #e8f0fe; }
+  .num { flex: none; width: 28px; height: 28px; border-radius: 50%; color: white; font-size: 13px; font-weight: bold; text-align: center; line-height: 28px; margin-top: 1px; }
+  .nombre { font-size: 15px; font-weight: bold; color: #202124; line-height: 1.25; }
+  .sub { font-size: 13px; color: #5f6368; margin-top: 2px; line-height: 1.3; }
+  .dir { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .vh { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; }
   .vh.vencida { background: #fce8e6; color: #c5221f; }
   .vh.por { background: #fef7e0; color: #b06000; }
   .vh.antes { background: #f1f3f4; color: #5f6368; }
-  .pin { background: none; border: none; }
-  .etq { background: rgba(255,255,255,0.93); border: none; font-weight: bold; font-size: 12px;
-         max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .f-titulo { font-weight: bold; font-size: 15px; margin-bottom: 6px; line-height: 1.25; }
-  .f-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
-  .f-fila { display: flex; gap: 10px; margin-bottom: 5px; }
-  .f-et { flex: none; width: 82px; font-size: 12px; font-weight: bold; color: #5f6368; }
-  .f-va { flex: 1; font-size: 13px; line-height: 1.3; }
-  .f-nav { width: 100%; margin-top: 8px; padding: 9px; font-size: 14px; border: none; border-radius: 8px; background: #1a73e8; color: white; }
+  .vh.ok { background: #e6f4ea; color: #188038; }
+  .vh.dist { background: #e8f0fe; color: #174ea6; margin-right: 6px; }
 
-  /* Inicio de sesión */
+  /* Pines numerados */
+  .pin { background: none; border: none; }
+  .pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); transition: transform .12s; transform-origin: 50% 100%; }
+  .pin.sel svg { transform: scale(1.35); }
+  .etq { display: none; background: rgba(255,255,255,0.95); border: none; font-weight: bold; font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .zoomCerca .etq { display: block; }
+  .etqTu { background: #1a73e8; color: #fff; border: none; font-weight: bold; font-size: 11px; padding: 1px 6px; }
+  .etqTu:before { display: none; }
+
+  /* Detalle del cliente */
+  .det { padding: 10px 14px 18px 14px; }
+  .detTop { display: flex; align-items: flex-start; gap: 10px; }
+  .detBack { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: #f1f3f4; font-size: 18px; cursor: pointer; color: #3c4043; }
+  .detNom { flex: 1; min-width: 0; font-size: 18px; font-weight: bold; line-height: 1.2; padding-top: 2px; }
+  .detRuta { display: inline-block; margin-top: 4px; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; }
+  .detChips { margin-top: 8px; }
+  .detBtns { display: flex; gap: 8px; margin: 12px 0 6px 0; }
+  .detBtns a, .detBtns button { flex: 1; display: block; text-align: center; text-decoration: none; padding: 13px 8px; font-size: 15px; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; }
+  .btnNav { background: #1a73e8; color: #fff; }
+  .btnLlamar { background: #188038; color: #fff; }
+  .detFila { padding: 9px 0; border-top: 1px solid #eee; }
+  .detEt { font-size: 11px; font-weight: bold; color: #5f6368; text-transform: uppercase; letter-spacing: .4px; }
+  .detVa { font-size: 15px; line-height: 1.35; margin-top: 2px; }
+  .detGuia { font-size: 14px; padding: 2px 0 0 10px; }
+
+  /* Inicio de sesión y mensajes */
   #login { position: fixed; inset: 0; z-index: 5000; background: #0f2540; display: flex; align-items: center; justify-content: center; padding: 16px; }
   #login form { background: #fff; border-radius: 12px; padding: 22px 18px; width: 100%; max-width: 340px; box-sizing: border-box; text-align: center; }
   #login h2 { margin: 8px 0 2px 0; font-size: 20px; }
@@ -52,18 +91,23 @@
   #login button { width: 100%; margin-top: 14px; padding: 12px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
   #login button:disabled { opacity: 0.55; }
   #loginMsg { font-size: 13px; color: #d93025; min-height: 18px; margin-top: 10px; }
-  .msgCaja { padding: 22px 18px; font-size: 16px; color: #3c4043; line-height: 1.45; }
-  .msgCaja button { margin-top: 14px; padding: 11px 16px; font-size: 15px; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
+  #mensaje { position: absolute; top: var(--barra); left: 0; right: 0; bottom: 0; background: #fff; display: none; overflow-y: auto; }
+  .msgCaja { padding: 26px 20px; font-size: 16px; color: #3c4043; line-height: 1.45; }
+  .msgCaja button { margin-top: 14px; padding: 11px 18px; font-size: 15px; border: none; border-radius: 8px; background: #1a73e8; color: #fff; }
 </style>
 </head>
 <body>
   <div id="barra"><div id="barraTxt">Cargando ruta...</div><button id="btnSalir" style="display:none">Salir</button></div>
-  <div id="acciones">
-    <button id="btnYo" class="gris">📍 Mi ubicación</button>
-    <button id="btnTodo">🧭 Ruta completa en Google Maps</button>
+  <div id="mapa" style="display:none"></div>
+  <div id="flot" style="display:none">
+    <button id="btnYo" class="fb">📍 Mi ubicación</button>
+    <button id="btnTodo" class="fb">🧭 Ruta completa</button>
   </div>
-  <div id="mapa"></div>
-  <div id="lista"></div>
+  <div id="sheet" style="display:none">
+    <div id="asa"><div class="grip"></div><div class="res" id="resumen"></div></div>
+    <div id="contenido"></div>
+  </div>
+  <div id="mensaje"></div>
 
   <div id="login">
     <form id="formLogin" autocomplete="on">
@@ -98,8 +142,10 @@
   var horaCargada = 0;      // marca de la ruta mostrada, para detectar cambios del administrador
   var sondeo = null;
   var auth = null;
-  var lista = document.getElementById("lista");
   var barraTxt = document.getElementById("barraTxt");
+  var sel = null;           // cliente seleccionado
+  var vista = "lista";      // "lista" o "detalle"
+  var estadoSheet = "medio";
 
   // Guarda en el celular la página y el mapa para que abran sin internet
   if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }
@@ -124,15 +170,21 @@
   }
 
   // ---------- Mensajes en pantalla ----------
-  function mostrarMensaje(texto, botonTxt, botonFn) {
+  function mostrarMensaje(texto, botonTxt, botonFn, detalle) {
     barraTxt.textContent = "Mi ruta";
-    document.getElementById("mapa").style.display = "none";
-    document.getElementById("acciones").style.display = "none";
-    lista.style.flex = "1";
-    lista.innerHTML = "";
+    ["mapa", "flot", "sheet"].forEach(function (id) { document.getElementById(id).style.display = "none"; });
+    var cont = document.getElementById("mensaje");
+    cont.style.display = "block";
+    cont.innerHTML = "";
     var d = document.createElement("div");
     d.className = "msgCaja";
     d.textContent = texto;
+    if (detalle) {
+      var dt = document.createElement("div");
+      dt.style.cssText = "margin-top:10px;font-size:12px;color:#80868b;word-break:break-word;";
+      dt.textContent = "Detalle: " + detalle;
+      d.appendChild(dt);
+    }
     if (botonTxt) {
       d.appendChild(document.createElement("br"));
       var b = document.createElement("button");
@@ -140,7 +192,7 @@
       b.onclick = botonFn;
       d.appendChild(b);
     }
-    lista.appendChild(d);
+    cont.appendChild(d);
   }
 
   // ---------- Base de datos (con el token de la sesión) ----------
@@ -244,7 +296,12 @@
           return null;
         }
         try { localStorage.setItem(claveCache(u.uid), JSON.stringify(ruta)); } catch (e) {}
-        arrancar(ruta);
+        try {
+          arrancar(ruta);
+        } catch (e) {
+          if (typeof console !== "undefined") { console.error("arrancar", e); }
+          mostrarMensaje("No se pudo mostrar tu ruta.", "Reintentar", reintentar, (e && e.message) || String(e));
+        }
         empezarSondeo(u);
       });
     }).catch(function (err) {
@@ -253,8 +310,10 @@
         return;
       }
       // Sin internet: se usa la última ruta guardada en este celular (solo si es de hoy)
+      if (typeof console !== "undefined") { console.error("cargarRuta", err); }
       if (!usarCache(u)) {
-        mostrarMensaje("No se pudo cargar tu ruta. Revisa tu internet e inténtalo otra vez.", "Reintentar", reintentar);
+        mostrarMensaje("No se pudo cargar tu ruta. Revisa tu internet e inténtalo otra vez.", "Reintentar", reintentar,
+          (err && (err.status ? "HTTP " + err.status : (err.message || String(err)))) || "desconocido");
       }
     });
   }
@@ -317,11 +376,10 @@
     if (proxima) { return { est: "antes", min: proxima[0] - min }; }
     return { est: "vencida" };
   }
+  function sinTildes(t) { return String(t || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
   function campoDe(it, prefijo) {
     var t = "";
-    it.campos.forEach(function (c) {
-      if (!t && String(c[0]).toUpperCase().replace(/[ÁÀ]/g, "A").indexOf(prefijo) === 0) { t = c[1]; }
-    });
+    it.campos.forEach(function (c) { if (!t && sinTildes(c[0]).indexOf(prefijo) === 0) { t = c[1]; } });
     return t;
   }
   function vhDe(it) { return campoDe(it, "VH"); }
@@ -329,17 +387,24 @@
   function durar(min) {
     return min >= 60 ? Math.floor(min / 60) + " h " + (min % 60) + " min" : min + " min";
   }
-
-  // ---------- Dibujo de pines y fichas ----------
-  function svgPin(c, ancho, alto) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + ancho + '" height="' + alto + '" viewBox="0 0 28 38">' +
-      '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" ' +
-      'fill="' + c + '" stroke="white" stroke-width="2"/>' +
-      '<circle cx="14" cy="14" r="5" fill="white"/></svg>';
+  function el(tag, cls, texto) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (texto !== undefined) { e.textContent = texto; }
+    return e;
   }
-  function iconoPin(c) {
-    return L.divIcon({ className: "pin", html: svgPin(c, 28, 38),
-                       iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -32] });
+  // Chip con el estado del horario (vencido, por vencer, abre en...)
+  function chipVH(it) {
+    var vh = vhDe(it);
+    var ev = estadoVH(vh, new Date());
+    if (!ev || ev.est === "ok") { return null; }
+    var chip = el("span", "vh " + ev.est);
+    chip.textContent = ev.est === "vencida" ? "⛔ Horario vencido" : ev.est === "por" ? "⏰ Vence en " + durar(ev.min) : "🕐 Abre en " + durar(ev.min);
+    return chip;
+  }
+  function chipDist(it) {
+    var txt = it.min !== undefined ? "≈ " + it.min + " min · " + it.km + " km" : (miPos && it.dist !== undefined ? (it.dist / 1000).toFixed(1) + " km en línea recta" : "");
+    return txt ? el("span", "vh dist", txt) : null;
   }
   function textoSobre(c) {
     var r = parseInt(c.substr(1, 2), 16);
@@ -350,151 +415,251 @@
   function urlNavegar(latlng) {
     return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + latlng.lat + "," + latlng.lng;
   }
-
-  function armarFicha(it) {
-    var div = document.createElement("div");
-
-    var t = document.createElement("div");
-    t.className = "f-titulo";
-    t.textContent = it.nombre;
-    div.appendChild(t);
-
-    var pill = document.createElement("span");
-    pill.className = "f-ruta";
-    pill.style.background = color;
-    pill.style.color = textoSobre(color);
-    pill.textContent = datos.r;
-    div.appendChild(pill);
-
-    it.campos.forEach(function (c) {
-      var fila = document.createElement("div");
-      fila.className = "f-fila";
-      var et = document.createElement("div");
-      et.className = "f-et";
-      et.textContent = c[0];
-      var va = document.createElement("div");
-      va.className = "f-va";
-      va.textContent = c[1];
-      fila.appendChild(et);
-      fila.appendChild(va);
-      div.appendChild(fila);
-    });
-
-    var nav = document.createElement("button");
-    nav.className = "f-nav";
-    nav.textContent = "🧭 Navegar hasta aquí";
-    nav.onclick = function () { window.open(urlNavegar(it.latlng), "_blank"); };
-    div.appendChild(nav);
-    return div;
-  }
-
-  function actualizarBarra() {
-    peq.textContent = items.length + (items.length === 1 ? " parada" : " paradas");
-  }
-
-  function dibujarLista() {
-    lista.innerHTML = "";
-    if (!miPos) {
-      var aviso = document.createElement("div");
-      aviso.id = "aviso";
-      aviso.textContent = "Activa la ubicación del celular para ver qué cliente te queda más cerca.";
-      lista.appendChild(aviso);
+  // Primer teléfono que aparezca dentro del texto de contacto
+  function telefonoDe(texto) {
+    var m = String(texto || "").match(/\+?\d[\d\s-]{5,}\d/g) || [];
+    for (var i = 0; i < m.length; i++) {
+      var dig = m[i].replace(/[^\d+]/g, "");
+      if (dig.replace(/\D/g, "").length >= 7) { return dig; }
     }
+    return "";
+  }
+
+  // ---------- Pines numerados ----------
+  function iconoPin(c, num, elegido) {
+    var t = String(num || "");
+    var fs = t.length > 2 ? 9 : (t.length > 1 ? 11 : 13);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 28 38">' +
+      '<path d="M14 1C6.8 1 1 6.8 1 14c0 10 13 23 13 23s13-13 13-23C27 6.8 21.2 1 14 1z" fill="' + c + '" stroke="white" stroke-width="2"/>' +
+      '<circle cx="14" cy="14" r="9" fill="white"/>' +
+      '<text x="14" y="' + (14 + fs * 0.36) + '" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="' + fs + '" fill="#202124">' + t + '</text></svg>';
+    return L.divIcon({ className: "pin" + (elegido ? " sel" : ""), html: svg, iconSize: [32, 42], iconAnchor: [16, 41] });
+  }
+  function refrescarPines() {
+    items.forEach(function (it) {
+      var clave = it.num + "|" + (sel === it ? 1 : 0);
+      if (it._ico === clave) { return; }
+      it._ico = clave;
+      it.marcador.setIcon(iconoPin(color, it.num, sel === it));
+      it.marcador.setZIndexOffset(sel === it ? 1000 : 0);
+    });
+  }
+
+  // ---------- Panel inferior: alturas y arrastre ----------
+  var sheet = document.getElementById("sheet");
+  var contenido = document.getElementById("contenido");
+  function alturas() {
+    var H = window.innerHeight - 56;
+    return { min: 84, medio: Math.round(H * 0.42), alto: Math.round(H * 0.88) };
+  }
+  function ponerSheet(e) {
+    estadoSheet = e;
+    sheet.style.height = alturas()[e] + "px";
+  }
+  (function () {
+    var asa = document.getElementById("asa");
+    var y0 = 0, h0 = 0, mov = false;
+    function soltar() {
+      sheet.classList.remove("arrastrando");
+      var a = alturas();
+      if (!mov) { ponerSheet(estadoSheet === "min" ? "medio" : estadoSheet === "medio" ? "alto" : "min"); return; }
+      var h = sheet.offsetHeight, mejor = "min", dm = 1e9;
+      ["min", "medio", "alto"].forEach(function (k) { var d = Math.abs(a[k] - h); if (d < dm) { dm = d; mejor = k; } });
+      ponerSheet(mejor);
+    }
+    asa.addEventListener("pointerdown", function (ev) {
+      y0 = ev.clientY; h0 = sheet.offsetHeight; mov = false;
+      sheet.classList.add("arrastrando");
+      try { asa.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    asa.addEventListener("pointermove", function (ev) {
+      if (!sheet.classList.contains("arrastrando")) { return; }
+      var d = y0 - ev.clientY;
+      if (Math.abs(d) > 6) { mov = true; }
+      if (mov) { var a = alturas(); sheet.style.height = Math.max(a.min, Math.min(a.alto, h0 + d)) + "px"; }
+    });
+    asa.addEventListener("pointerup", soltar);
+    asa.addEventListener("pointercancel", soltar);
+    window.addEventListener("resize", function () { ponerSheet(estadoSheet); });
+  })();
+
+  // Centra el punto en la parte del mapa que queda visible sobre el panel
+  function centrarEn(ll, zoom) {
+    var z = zoom || Math.max(mapa.getZoom(), 16);
+    var h = alturas()[estadoSheet];
+    var p = mapa.project(ll, z).add([0, h / 2]);
+    mapa.setView(mapa.unproject(p, z), z, { animate: true });
+  }
+
+  // ---------- Ordenar, resumen y lista ----------
+  function ordenar() {
     var orden = items.slice();
     if (miPos) { orden.sort(function (a, b) { return a.dist - b.dist; }); }
-    var ahora = new Date();
-
-    orden.forEach(function (it, idx) {
-      var fila = document.createElement("div");
-      fila.className = "item";
-
-      var num = document.createElement("div");
-      num.className = "num";
+    orden.forEach(function (it, i) { it.num = i + 1; });
+    return orden;
+  }
+  function actualizarResumen(orden) {
+    var r = document.getElementById("resumen");
+    var t = items.length + (items.length === 1 ? " parada" : " paradas");
+    r.innerHTML = "";
+    r.appendChild(document.createTextNode(t));
+    if (miPos && orden.length) {
+      var p = orden[0];
+      var s = el("small", "", "  ·  Más cerca: " + p.nombre + (p.min !== undefined ? " (≈ " + p.min + " min)" : ""));
+      r.appendChild(s);
+    }
+  }
+  function mostrarLista() {
+    vista = "lista";
+    var st = contenido.scrollTop;
+    contenido.innerHTML = "";
+    if (!miPos) {
+      contenido.appendChild(el("div", "", "Activa la ubicación del celular para ver qué cliente te queda más cerca."));
+      contenido.lastChild.id = "aviso";
+    }
+    ordenar().forEach(function (it) {
+      var fila = el("div", "item" + (sel === it ? " sel" : ""));
+      var num = el("div", "num", it.num);
       num.style.background = color;
       num.style.color = textoSobre(color);
-      num.textContent = idx + 1;
-
-      var caja = document.createElement("div");
-      var nom = document.createElement("div");
-      nom.className = "nombre";
-      nom.textContent = it.nombre;
-      caja.appendChild(nom);
-
+      var caja = el("div");
+      caja.style.cssText = "flex:1;min-width:0;";
+      caja.appendChild(el("div", "nombre", it.nombre));
       var dir = direccionDe(it);
-      if (dir) {
-        var d = document.createElement("div");
-        d.className = "sub";
-        d.textContent = dir;
-        caja.appendChild(d);
-      }
-
-      var partes = [];
-      if (it.min !== undefined) {
-        partes.push("≈ " + it.min + " min · " + it.km + " km");
-      } else if (miPos) {
-        partes.push((it.dist / 1000).toFixed(1) + " km en línea recta");
-      }
+      if (dir) { caja.appendChild(el("div", "sub dir", dir)); }
+      var fl = el("div");
+      var cd = chipDist(it); if (cd) { fl.appendChild(cd); }
+      var cv = chipVH(it); if (cv) { fl.appendChild(cv); }
       var vh = vhDe(it);
-      if (vh && vh !== "0") { partes.push("VH: " + vh); }
-      if (partes.length > 0) {
-        var sub = document.createElement("div");
-        sub.className = "sub";
-        sub.textContent = partes.join("  ·  ");
-        caja.appendChild(sub);
-      }
-
-      var ev = estadoVH(vh, ahora);
-      if (ev && ev.est !== "ok") {
-        var chip = document.createElement("span");
-        chip.className = "vh " + (ev.est === "vencida" ? "vencida" : ev.est === "por" ? "por" : "antes");
-        if (ev.est === "vencida") { chip.textContent = "⛔ Horario vencido"; }
-        else if (ev.est === "por") { chip.textContent = "⏰ Vence en " + durar(ev.min); }
-        else { chip.textContent = "🕐 Abre en " + durar(ev.min); }
-        caja.appendChild(chip);
-      }
-
+      if (!cv && vh && vh !== "0") { fl.appendChild(el("span", "vh ok", "VH: " + vh)); }
+      if (fl.childNodes.length) { caja.appendChild(fl); }
       fila.appendChild(num);
       fila.appendChild(caja);
-      fila.onclick = function () {
-        mapa.setView(it.latlng, Math.max(mapa.getZoom(), 16));
-        it.marcador.openPopup();
-      };
-      lista.appendChild(fila);
+      fila.onclick = function () { seleccionar(it, true); };
+      contenido.appendChild(fila);
     });
+    contenido.scrollTop = st;
+  }
+  function dibujarLista() {
+    var orden = ordenar();
+    refrescarPines();
+    actualizarResumen(orden);
+    if (vista === "lista") { mostrarLista(); }
+  }
+
+  // ---------- Detalle de un cliente (en el panel, sin tapar el mapa) ----------
+  function mostrarDetalle(it) {
+    vista = "detalle";
+    contenido.innerHTML = "";
+    var d = el("div", "det");
+
+    var top = el("div", "detTop");
+    var back = el("button", "detBack", "←");
+    back.title = "Volver a la lista";
+    back.onclick = cerrarDetalle;
+    var nom = el("div", "detNom");
+    nom.appendChild(document.createTextNode(it.num + ". " + it.nombre));
+    var ruta = el("div", "detRuta", datos.r);
+    ruta.style.background = color; ruta.style.color = textoSobre(color);
+    nom.appendChild(document.createElement("br"));
+    nom.appendChild(ruta);
+    top.appendChild(back); top.appendChild(nom);
+    d.appendChild(top);
+
+    var chips = el("div", "detChips");
+    var cd = chipDist(it); if (cd) { chips.appendChild(cd); }
+    var cv = chipVH(it); if (cv) { chips.appendChild(cv); }
+    if (chips.childNodes.length) { d.appendChild(chips); }
+
+    var btns = el("div", "detBtns");
+    var nav = el("button", "btnNav", "🧭 Navegar");
+    nav.onclick = function () { window.open(urlNavegar(it.latlng), "_blank"); };
+    btns.appendChild(nav);
+    var tel = telefonoDe(campoDe(it, "CONTACTO") || campoDe(it, "TELEFONO") || campoDe(it, "CELULAR"));
+    if (tel) {
+      var ll = el("a", "btnLlamar", "📞 Llamar");
+      ll.href = "tel:" + tel;
+      btns.appendChild(ll);
+    }
+    d.appendChild(btns);
+
+    function fila(et, va) {
+      var f = el("div", "detFila");
+      f.appendChild(el("div", "detEt", et));
+      f.appendChild(el("div", "detVa", va));
+      d.appendChild(f);
+      return f;
+    }
+    it.campos.forEach(function (c) {
+      var k = sinTildes(c[0]);
+      if (k.indexOf("DETALLE") === 0) {
+        var f = el("div", "detFila");
+        f.appendChild(el("div", "detEt", c[0]));
+        String(c[1]).split(" · ").forEach(function (g) { f.appendChild(el("div", "detGuia", g)); });
+        d.appendChild(f);
+      } else {
+        fila(c[0], c[1]);
+      }
+    });
+    contenido.appendChild(d);
+    contenido.scrollTop = 0;
+  }
+
+  function seleccionar(it, centrar) {
+    sel = it;
+    refrescarPines();
+    mostrarDetalle(it);
+    if (estadoSheet !== "medio") { ponerSheet("medio"); }
+    if (centrar) { centrarEn(it.latlng); }
+  }
+  function cerrarDetalle() {
+    sel = null;
+    refrescarPines();
+    mostrarLista();
   }
 
   // ---------- Inicio del mapa ----------
   function iniciar() {
     if (/^#[0-9a-fA-F]{6}$/.test(datos.c)) { color = datos.c; }
-    barraTxt.parentNode.style.background = color;
-    barraTxt.parentNode.style.color = textoSobre(color);
+    var barra = document.getElementById("barra");
+    barra.style.background = color;
+    barra.style.color = textoSobre(color);
     barraTxt.innerHTML = "";
     barraTxt.appendChild(document.createTextNode(datos.r));
     peq = document.createElement("small");
+    peq.textContent = datos.i.length + (datos.i.length === 1 ? " parada" : " paradas");
     barraTxt.appendChild(peq);
-    document.getElementById("mapa").style.display = "";
-    document.getElementById("acciones").style.display = "";
-    lista.style.flex = "";
 
-    mapa = L.map("mapa", { zoomControl: false });
-    L.control.zoom({ position: "bottomright" }).addTo(mapa);
+    document.getElementById("mensaje").style.display = "none";
+    ["mapa", "flot"].forEach(function (id) { document.getElementById(id).style.display = ""; });
+    sheet.style.display = "flex";
+    ponerSheet("medio");
+
+    mapa = L.map("mapa", { zoomControl: false, attributionControl: false });
+    L.control.zoom({ position: "topright" }).addTo(mapa);
+    L.control.attribution({ position: "topright", prefix: false }).addTo(mapa);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, crossOrigin: true, attribution: "&copy; OpenStreetMap"
     }).addTo(mapa);
+    // Los nombres de los clientes aparecen solo al acercar el mapa
+    function revisarZoom() { mapa.getContainer().classList.toggle("zoomCerca", mapa.getZoom() >= 15); }
+    mapa.on("zoomend", revisarZoom);
+    revisarZoom();
+    mapa.on("click", function () { if (vista === "detalle") { cerrarDetalle(); } });
 
     var puntos = [];
-    datos.i.forEach(function (d) {
-      var it = { nombre: d[0], latlng: L.latLng(d[1], d[2]), campos: d[3] || [] };
-      it.marcador = L.marker(it.latlng, { icon: iconoPin(color) }).addTo(mapa);
-      it.marcador.bindPopup(armarFicha(it), { maxWidth: 290, minWidth: 220 });
-      it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [10, -18], className: "etq" });
+    datos.i.forEach(function (d, i) {
+      var it = { nombre: d[0], latlng: L.latLng(d[1], d[2]), campos: d[3] || [], num: i + 1 };
+      it.marcador = L.marker(it.latlng, { icon: iconoPin(color, it.num, false) }).addTo(mapa);
+      it._ico = it.num + "|0";
+      it.marcador.on("click", function () { seleccionar(it, true); });
+      it.marcador.bindTooltip(it.nombre, { permanent: true, direction: "right", offset: [14, -22], className: "etq" });
       items.push(it);
       puntos.push(it.latlng);
     });
-    mapa.fitBounds(puntos, { padding: [50, 50], maxZoom: 16 });
+    ajustarVista(puntos);
     setTimeout(function () { mapa.invalidateSize(); }, 300);
 
-    actualizarBarra();
     dibujarLista();
     setInterval(dibujarLista, 60000); // para que los horarios VH se actualicen solos
 
@@ -505,12 +670,17 @@
     }
 
     document.getElementById("btnYo").onclick = function () {
-      if (miPos) { mapa.setView(miPos, 16); }
+      if (miPos) { centrarEn(miPos, 16); }
       else { alert("Activa la ubicación del celular para ver dónde estás."); }
     };
     document.getElementById("btnTodo").onclick = function () {
       window.open(urlRutaCompleta(), "_blank");
     };
+  }
+
+  // Encuadra los puntos en la parte del mapa que no tapa el panel
+  function ajustarVista(puntos) {
+    mapa.fitBounds(puntos, { paddingTopLeft: [30, 40], paddingBottomRight: [30, alturas()[estadoSheet] + 30], maxZoom: 16 });
   }
 
   function nuevaPosicion(pos) {
@@ -519,7 +689,7 @@
       miMarcador = L.circleMarker(miPos, {
         radius: 9, color: "white", weight: 3, fillColor: "#1a73e8", fillOpacity: 1, interactive: false
       }).addTo(mapa);
-      miMarcador.bindTooltip("Tú", { permanent: true, direction: "top", offset: [0, -8], className: "etq" });
+      miMarcador.bindTooltip("Tú", { permanent: true, direction: "top", offset: [0, -8], className: "etqTu" });
     } else {
       miMarcador.setLatLng(miPos);
     }
@@ -529,7 +699,7 @@
       primerFix = false;
       var todos = items.map(function (it) { return it.latlng; });
       todos.push(miPos);
-      mapa.fitBounds(todos, { padding: [50, 50], maxZoom: 16 });
+      ajustarVista(todos);
     }
     if (Date.now() - ultimaTabla > 120000) { pedirMinutos(); }
     dibujarLista();
