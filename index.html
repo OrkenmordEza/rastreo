@@ -148,6 +148,13 @@
   .btnMini { flex: none; border: 1px solid #c5d3e6; border-radius: 5px; background: #fff; color: var(--accent); padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
   .btnMini:hover { background: #f2f6fc; }
 
+  /* ---------- Filtros de búsqueda ---------- */
+  .filtros { margin: 8px 0 4px 0; }
+  .filtrosLbl { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin: 8px 0 4px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { border: 1px solid; border-radius: 14px; padding: 4px 9px; font-size: 12px; font-weight: 600; cursor: pointer; background: #fff; }
+  .resCab { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 2px 2px 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+
   @media (max-width: 700px) { .marcaTxt { display: none; } .marca { padding-right: 10px; } }
 </style>
 </head>
@@ -163,6 +170,7 @@
   <div id="lateral">
     <h3>Buscar cliente</h3>
     <input id="txtBuscarCliente" class="campo" placeholder="Nombre o dirección" autocomplete="off">
+    <div id="filtros" class="filtros"></div>
     <div id="resBusqueda"></div>
     <h3>Auxiliares</h3>
     <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
@@ -877,16 +885,113 @@
     return d;
   }
 
+  // ---------- Filtros de la búsqueda (estado, horario, ruta, guías) ----------
+  var filtros = { estados: {}, vh: {}, ruta: "", guias: false };
+  var CHIPS_ESTADO = [
+    ["pendiente", "Pendiente", "#667085"], ["atendido", "Atendido", "#1a7f4b"],
+    ["ajuste", "Ajuste", "#0b6bcb"], ["reprogramado", "Reprogramado", "#b45f06"],
+    ["no_entregado", "No entregado", "#b42318"]
+  ];
+  var CHIPS_VH = [["vencida", "Vencido", "#b42318"], ["por", "Por vencer", "#b45f06"]];
+
+  function claveEstado(r, it) { var e = estadoDe(r, it); return e ? e.estado : "pendiente"; }
+  function claveVH(r, it) {
+    if (estadoDe(r, it)) { return ""; }
+    var ev = estadoVH(vhDe(it), new Date());
+    return (ev && (ev.est === "vencida" || ev.est === "por")) ? ev.est : "";
+  }
+  function hayFiltros() {
+    return !!(filtros.ruta || filtros.guias ||
+      Object.keys(filtros.estados).some(function (k) { return filtros.estados[k]; }) ||
+      Object.keys(filtros.vh).some(function (k) { return filtros.vh[k]; }));
+  }
+  function pasaFiltros(r, it) {
+    if (filtros.ruta && r.nombre !== filtros.ruta) { return false; }
+    if (filtros.guias && !(it.guias > 1)) { return false; }
+    var es = Object.keys(filtros.estados).filter(function (k) { return filtros.estados[k]; });
+    if (es.length && es.indexOf(claveEstado(r, it)) < 0) { return false; }
+    var vs = Object.keys(filtros.vh).filter(function (k) { return filtros.vh[k]; });
+    if (vs.length && vs.indexOf(claveVH(r, it)) < 0) { return false; }
+    return true;
+  }
+
+  function crearChip(txt, color, activo, alClick) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.textContent = txt;
+    b.style.borderColor = color;
+    b.style.background = activo ? color : "#fff";
+    b.style.color = activo ? "#fff" : color;
+    b.onclick = alClick;
+    return b;
+  }
+
+  function dibujarFiltros() {
+    var cont = document.getElementById("filtros");
+    cont.innerHTML = "";
+    var cuentaE = {}, cuentaV = {};
+    rutasInfo.forEach(function (r) {
+      r.items.forEach(function (it) {
+        var e = claveEstado(r, it); cuentaE[e] = (cuentaE[e] || 0) + 1;
+        var v = claveVH(r, it); if (v) { cuentaV[v] = (cuentaV[v] || 0) + 1; }
+      });
+    });
+    var lbl = function (t) { var d = document.createElement("div"); d.className = "filtrosLbl"; d.textContent = t; cont.appendChild(d); };
+
+    lbl("Estado de la entrega");
+    var f1 = document.createElement("div"); f1.className = "chips";
+    CHIPS_ESTADO.forEach(function (c) {
+      f1.appendChild(crearChip(c[1] + " (" + (cuentaE[c[0]] || 0) + ")", c[2], !!filtros.estados[c[0]], function () {
+        filtros.estados[c[0]] = !filtros.estados[c[0]]; refrescarBusqueda();
+      }));
+    });
+    cont.appendChild(f1);
+
+    lbl("Horario (VH)");
+    var f2 = document.createElement("div"); f2.className = "chips";
+    CHIPS_VH.forEach(function (c) {
+      f2.appendChild(crearChip(c[1] + " (" + (cuentaV[c[0]] || 0) + ")", c[2], !!filtros.vh[c[0]], function () {
+        filtros.vh[c[0]] = !filtros.vh[c[0]]; refrescarBusqueda();
+      }));
+    });
+    f2.appendChild(crearChip("Varias guías", "#173558", filtros.guias, function () {
+      filtros.guias = !filtros.guias; refrescarBusqueda();
+    }));
+    cont.appendChild(f2);
+
+    lbl("Ruta");
+    var sel = document.createElement("select");
+    sel.className = "selVeh";
+    var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Todas las rutas"; sel.appendChild(o0);
+    rutasInfo.forEach(function (r) {
+      var o = document.createElement("option"); o.value = r.nombre; o.textContent = r.nombre; sel.appendChild(o);
+    });
+    sel.value = filtros.ruta;
+    sel.onchange = function () { filtros.ruta = sel.value; refrescarBusqueda(); };
+    cont.appendChild(sel);
+
+    if (hayFiltros()) {
+      var lim = document.createElement("button");
+      lim.type = "button"; lim.className = "btn btn-neutral"; lim.style.marginTop = "8px";
+      lim.textContent = "Limpiar filtros";
+      lim.onclick = function () { filtros = { estados: {}, vh: {}, ruta: "", guias: false }; refrescarBusqueda(); };
+      cont.appendChild(lim);
+    }
+  }
+
   function refrescarBusqueda() {
+    dibujarFiltros();
     var cont = document.getElementById("resBusqueda");
     var caja = document.getElementById("txtBuscarCliente");
     cont.innerHTML = "";
     var palabras = normalizar(caja.value).split(" ").filter(function (p) { return p; });
-    if (palabras.length === 0) { return; }
+    if (palabras.length === 0 && !hayFiltros()) { return; }
 
     var hallados = [];
     rutasInfo.forEach(function (r) {
       r.items.forEach(function (it) {
+        if (!pasaFiltros(r, it)) { return; }
         var texto = normalizar(it.nombre + " " + (it.campos || []).map(function (c) { return c[1]; }).join(" "));
         var ok = palabras.every(function (p) { return texto.indexOf(p) >= 0; });
         if (ok) { hallados.push({ r: r, it: it }); }
@@ -897,6 +1002,25 @@
       cont.innerHTML = '<div class="vacio">No encontré ningún cliente con eso.</div>';
       return;
     }
+
+    var cab = document.createElement("div");
+    cab.className = "resCab";
+    var nTxt = document.createElement("span");
+    nTxt.textContent = hallados.length + (hallados.length === 1 ? " resultado" : " resultados");
+    var bMapa = document.createElement("button");
+    bMapa.type = "button"; bMapa.className = "btnMini"; bMapa.textContent = "Ver en el mapa";
+    bMapa.onclick = function () {
+      var cambio = false;
+      hallados.forEach(function (h) {
+        if (!h.r.visible) { h.r.visible = true; mapa.addLayer(h.r.grupo); cambio = true; }
+      });
+      if (cambio) { dibujarRutas(); }
+      mapa.fitBounds(hallados.map(function (h) { return h.it.latlng; }), { padding: [50, 50], maxZoom: 16 });
+      if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
+    };
+    cab.appendChild(nTxt);
+    cab.appendChild(bMapa);
+    cont.appendChild(cab);
 
     hallados.slice(0, 25).forEach(function (h) {
       var fila = document.createElement("div");
@@ -910,6 +1034,7 @@
 
       var caja2 = document.createElement("div");
       caja2.style.minWidth = "0";
+      caja2.style.flex = "1";
       var nom = document.createElement("div");
       nom.className = "nom";
       nom.style.fontSize = "13px";
@@ -922,6 +1047,15 @@
 
       fila.appendChild(punto);
       fila.appendChild(caja2);
+      var mc = marcaCliente(h.r, h.it);
+      if (mc.txt) {
+        var bd = document.createElement("span");
+        bd.className = "badge";
+        bd.textContent = mc.txt;
+        bd.style.background = mc.color + "1a";
+        bd.style.color = mc.color;
+        fila.appendChild(bd);
+      }
       fila.onclick = function () { irACliente(h.r, h.it); };
       cont.appendChild(fila);
     });
@@ -929,7 +1063,7 @@
     if (hallados.length > 25) {
       var mas = document.createElement("div");
       mas.className = "vacio";
-      mas.textContent = "Mostrando 25 de " + hallados.length + ". Escribe más para afinar.";
+      mas.textContent = "Mostrando 25 de " + hallados.length + ". Usa los filtros o escribe más para afinar.";
       cont.appendChild(mas);
     }
   }
@@ -1266,6 +1400,7 @@
     dibujarRutas();
     cont.scrollTop = s1;
     if (padre) { padre.scrollTop = s2; }
+    refrescarBusqueda();
   }
 
   // ---- Traer entregas y capacidades de Firebase ----
