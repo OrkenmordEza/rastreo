@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rastreo de auxiliares</title>
+<title>Ruteka</title>
 <link rel="icon" type="image/png" href="icono.png">
 <link rel="apple-touch-icon" href="icono.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -31,7 +31,7 @@
   /* ---------- Barra superior ---------- */
   #barra { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 14px; box-sizing: border-box;
            background: var(--navy); color: #fff; font-size: 14px; white-space: nowrap; overflow: hidden; }
-  .marca { font-weight: 600; font-size: 15px; letter-spacing: 0.3px; margin-right: 6px; padding-right: 14px; border-right: 1px solid rgba(255,255,255,0.22); }
+  .marca { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: 0.3px; margin-right: 6px; padding-right: 14px; border-right: 1px solid rgba(255,255,255,0.22); }
   #barraTexto { color: rgba(255,255,255,0.72); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
   .btnBarra { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.3);
               border-radius: 6px; font-size: 13px; font-weight: 500; padding: 6px 11px; cursor: pointer; }
@@ -148,12 +148,12 @@
   .btnMini { flex: none; border: 1px solid #c5d3e6; border-radius: 5px; background: #fff; color: var(--accent); padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
   .btnMini:hover { background: #f2f6fc; }
 
-  @media (max-width: 700px) { .marca { display: none; } }
+  @media (max-width: 700px) { .marcaTxt { display: none; } .marca { padding-right: 10px; } }
 </style>
 </head>
 <body>
   <div id="barra">
-    <span class="marca">Rastreo de auxiliares</span>
+    <span class="marca"><svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><path d="M21 50V14H35a10.5 10.5 0 0 1 0 21H21" fill="none" stroke="#0f2540" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 35L45 50" fill="none" stroke="#1f5fae" stroke-width="4.6" stroke-linecap="round"/><circle cx="21" cy="50" r="4.2" fill="#0f2540"/><circle cx="46" cy="51" r="4.6" fill="#1f5fae"/></svg><span class="marcaTxt">Ruteka</span></span>
     <button class="btnBarra" id="btnLateral"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Lista</button>
     <button class="btnBarra" id="btnPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>Panel</button>
     <span id="barraTexto">Cargando...</span>
