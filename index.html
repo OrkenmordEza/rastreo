@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <style>
   :root {
     --navy: #0f2540;
@@ -166,6 +168,22 @@
   .filtros .btn { padding: 6px 10px; font-size: 12px; }
   .resCab { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 2px 2px 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
 
+  /* ---------- Inicio de sesión y administración ---------- */
+  #login { background: var(--navy); z-index: 5000; }
+  #login .modal { max-width: 340px; text-align: center; }
+  #login h2 { font-size: 20px; margin: 8px 0 2px 0; }
+  #login .campo { margin-top: 10px; }
+  #login .btn { margin-top: 14px; }
+  .loginMsg { font-size: 13px; color: var(--bad); min-height: 18px; margin-top: 10px; }
+  .admSec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .admSec h3 { margin: 0 0 8px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
+  .admFila { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; background: #fafbfd; }
+  .admFila.off { opacity: 0.6; }
+  .admCab { display: flex; align-items: center; gap: 8px; }
+  .admCab .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admFila .selVeh { margin-top: 8px; }
+  .admFila .btnMini { padding: 5px 9px; }
+
   @media (max-width: 700px) { .marcaTxt { display: none; } .marca { padding-right: 10px; } }
 </style>
 </head>
@@ -174,7 +192,9 @@
     <span class="marca"><svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><path d="M21 50V14H35a10.5 10.5 0 0 1 0 21H21" fill="none" stroke="#0f2540" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 35L45 50" fill="none" stroke="#1f5fae" stroke-width="4.6" stroke-linecap="round"/><circle cx="21" cy="50" r="4.2" fill="#0f2540"/><circle cx="46" cy="51" r="4.6" fill="#1f5fae"/></svg><span class="marcaTxt">Ruteka</span></span>
     <button class="btnBarra" id="btnLateral"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Lista</button>
     <button class="btnBarra" id="btnPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>Panel</button>
-    <span id="barraTexto">Cargando...</span>
+    <button class="btnBarra" id="btnAdmin" style="display:none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Administración</button>
+    <span id="barraTexto" style="min-width:0">Cargando...</span>
+    <button class="btnBarra" id="btnSalir" style="margin-left:auto;display:none">Salir</button>
   </div>
   <div id="mapa"></div>
 
@@ -211,8 +231,77 @@
   <!-- Selección interna del auxiliar (no se muestra) -->
   <select id="selAux" style="display:none"></select>
 
+  <!-- Pantalla de inicio de sesión (solo administradores) -->
+  <div id="login" class="velo">
+    <form class="modal" id="formLogin" autocomplete="on">
+      <svg width="46" height="46" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0f2540"/><path d="M21 50V14H35a10.5 10.5 0 0 1 0 21H21" fill="none" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 35L45 50" fill="none" stroke="#7fb2ee" stroke-width="4.6" stroke-linecap="round"/><circle cx="21" cy="50" r="4.2" fill="#ffffff"/><circle cx="46" cy="51" r="4.6" fill="#7fb2ee"/></svg>
+      <h2>Ruteka</h2>
+      <div class="modalAy">Panel de administración</div>
+      <input id="loginUser" class="campo" type="email" placeholder="Correo" autocomplete="username" required>
+      <input id="loginPass" class="campo" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+      <button id="btnLogin" class="btn btn-primary" type="submit">Entrar</button>
+      <div id="loginMsg" class="loginMsg"></div>
+    </form>
+  </div>
+
 <script>
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
+
+  // ---------- Sesión (Firebase Authentication) ----------
+  var FB_CONFIG = {
+    apiKey: "AIzaSyBaaQHNiZIt93E3_Z2paaVysCTDbojO37Q",
+    authDomain: "rastreo-auxiliares.firebaseapp.com",
+    projectId: "rastreo-auxiliares",
+    appId: "1:1090248557297:web:ccc642175abcdc5b9f1f50"
+  };
+  var ADMINS = ["alexanderleon@gmail.com", "josephgomez@gmail.com", "marcelojesusalvareza@gmail.com"];
+  firebase.initializeApp(FB_CONFIG);
+  var auth = firebase.auth();
+
+  // Todas las llamadas a la base de datos llevan el token de la sesión
+  function fetchDB(url, opts) {
+    var u = auth.currentUser;
+    if (!u) { return Promise.reject(new Error("sin sesión")); }
+    return u.getIdToken().then(function (t) {
+      return fetch(url + (url.indexOf("?") >= 0 ? "&" : "?") + "auth=" + encodeURIComponent(t), opts);
+    });
+  }
+  // Igual, pero devuelve el JSON y falla si el servidor rechaza la operación
+  function dbJson(ruta, opts) {
+    return fetchDB(BASE + ruta, opts).then(function (r) {
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      return r.json();
+    });
+  }
+  // "carlos" se convierte en carlos@ruteka.app; si ya trae @, se deja igual
+  function aEmail(t) {
+    t = String(t || "").trim().toLowerCase();
+    if (t.indexOf("@") >= 0) { return t; }
+    return t.replace(/[^a-z0-9._-]/g, "") + "@ruteka.app";
+  }
+  function textoErrorAuth(e) {
+    var c = e && e.code || "";
+    if (c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/user-not-found" || c === "auth/invalid-login-credentials") { return "Correo o contraseña incorrectos."; }
+    if (c === "auth/too-many-requests") { return "Demasiados intentos. Espera unos minutos e inténtalo de nuevo."; }
+    if (c === "auth/network-request-failed") { return "No hay conexión a internet."; }
+    if (c === "auth/email-already-in-use") { return "Ese usuario ya existe."; }
+    if (c === "auth/weak-password") { return "La contraseña debe tener al menos 6 caracteres."; }
+    if (c === "auth/invalid-email") { return "El usuario o correo no es válido."; }
+    return "No se pudo completar la operación (" + (c || (e && e.message) || "error") + ").";
+  }
+  var loginMsg = document.getElementById("loginMsg");
+  document.getElementById("formLogin").onsubmit = function (e) {
+    e.preventDefault();
+    var b = document.getElementById("btnLogin");
+    loginMsg.textContent = "";
+    b.disabled = true; b.textContent = "Entrando...";
+    auth.signInWithEmailAndPassword(aEmail(document.getElementById("loginUser").value), document.getElementById("loginPass").value)
+      .catch(function (err) { loginMsg.textContent = textoErrorAuth(err); })
+      .then(function () { b.disabled = false; b.textContent = "Entrar"; });
+  };
+  document.getElementById("btnSalir").onclick = function () {
+    auth.signOut().then(function () { try { localStorage.removeItem("kmlClientes"); } catch (e) {} location.reload(); });
+  };
 
   var COL_OK = "#1a7f4b", COL_BAD = "#b42318", COL_WARN = "#b45f06", COL_MUTED = "#667085";
 
@@ -814,39 +903,6 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
   }
 
-  // ---------- Enlace a la página de la ruta (los datos viajan dentro del enlace) ----------
-  function bytesABase64Url(bytes) {
-    var s = "";
-    for (var i = 0; i < bytes.length; i++) { s += String.fromCharCode(bytes[i]); }
-    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  async function empaquetar(obj) {
-    var bytes = new TextEncoder().encode(JSON.stringify(obj));
-    if (typeof CompressionStream !== "undefined") {
-      var cs = new CompressionStream("gzip");
-      var w = cs.writable.getWriter();
-      w.write(bytes);
-      w.close();
-      var buf = await new Response(cs.readable).arrayBuffer();
-      return "z" + bytesABase64Url(new Uint8Array(buf));
-    }
-    return "j" + bytesABase64Url(bytes);
-  }
-
-  function crearEnlaceRuta(r) {
-    var carga = {
-      r: r.nombre,
-      c: r.color,
-      i: r.items.map(function (it) {
-        return [it.nombre, Math.round(it.latlng.lat * 1e6) / 1e6, Math.round(it.latlng.lng * 1e6) / 1e6, it.campos];
-      })
-    };
-    return empaquetar(carga).then(function (t) {
-      return new URL("ruta.html", location.href).href + "#" + t;
-    });
-  }
-
   // ---------- Ruta completa en Google Maps ----------
   // Ordena los clientes de la ruta por cercanía y los parte en tramos de 10 paradas
   // (Google Maps solo acepta 9 paradas intermedias + destino por enlace)
@@ -1341,7 +1397,7 @@
     refrescarPinCliente(r, it);
     redibujarRutasSuave();
     revisarAlertas();
-    fetch(urlEstado(r, it), { method: "PUT", body: JSON.stringify(reg) }).then(function (x) {
+    fetchDB(urlEstado(r, it), { method: "PUT", body: JSON.stringify(reg) }).then(function (x) {
       if (!x.ok) { throw new Error("no guardó"); }
     }).catch(function () {
       if (antes) { entregas[kr][claveDe(it)] = antes; } else { delete entregas[kr][claveDe(it)]; }
@@ -1357,7 +1413,7 @@
     refrescarPinCliente(r, it);
     redibujarRutasSuave();
     revisarAlertas();
-    fetch(urlEstado(r, it), { method: "DELETE" }).catch(function () {});
+    fetchDB(urlEstado(r, it), { method: "DELETE" }).catch(function () {});
   }
 
   // ---- Reporte del día en Excel ----
@@ -1368,7 +1424,7 @@
       return;
     }
     // Trae lo último guardado antes de armar el archivo
-    fetch(BASE + "/entregas/" + hoy() + ".json")
+    fetchDB(BASE + "/entregas/" + hoy() + ".json")
       .then(function (r) { return r.json(); })
       .then(function (d) { entregas = d || {}; })
       .catch(function () {})
@@ -1429,7 +1485,7 @@
 
   // ---- Traer entregas y capacidades de Firebase ----
   function traerEntregas() {
-    fetch(BASE + "/entregas/" + hoy() + ".json")
+    fetchDB(BASE + "/entregas/" + hoy() + ".json")
       .then(function (r) { return r.json(); })
       .then(function (d) {
         entregas = d || {};
@@ -1445,7 +1501,7 @@
   function firmaFlota() { return JSON.stringify([flota, asignaciones, capacidades]); }
 
   function traerCapacidades() {
-    var j = function (u) { return fetch(BASE + u).then(function (r) { return r.json(); }); };
+    var j = function (u) { return fetchDB(BASE + u).then(function (r) { return r.json(); }); };
     Promise.all([j("/flota.json"), j("/asignaciones/" + hoy() + ".json"), j("/capacidades.json")])
       .then(function (r) {
         flota = r[0] || {};
@@ -1464,10 +1520,10 @@
     var urlA = BASE + "/asignaciones/" + hoy() + "/" + k + ".json";
     if (!placa) {
       delete asignaciones[k];
-      fetch(urlA, { method: "DELETE" }).catch(function () {});
+      fetchDB(urlA, { method: "DELETE" }).catch(function () {});
     } else {
       asignaciones[k] = placa;
-      fetch(urlA, { method: "PUT", body: JSON.stringify(placa) }).catch(function () {});
+      fetchDB(urlA, { method: "PUT", body: JSON.stringify(placa) }).catch(function () {});
     }
     firmaCap = firmaFlota();
     redibujarRutasSuave();
@@ -1578,7 +1634,7 @@
       if (errores > 0) { msg.textContent = "Revisa las celdas en rojo: placa vacía o repetida, o capacidad no válida."; return; }
       flota = nueva;
       var cuerpoHttp = Object.keys(nueva).length ? { method: "PUT", body: JSON.stringify(nueva) } : { method: "DELETE" };
-      fetch(BASE + "/flota.json", cuerpoHttp).catch(function () {});
+      fetchDB(BASE + "/flota.json", cuerpoHttp).catch(function () {});
       firmaCap = firmaFlota();
       redibujarRutasSuave();
       revisarAlertas();
@@ -1890,28 +1946,6 @@
       };
       filaBtn.appendChild(bAbrir);
 
-      // Copia el enlace que se le manda al conductor
-      var bLink = document.createElement("button");
-      bLink.className = "btn btn-sec";
-      bLink.title = "Copiar enlace de la ruta para el conductor";
-      bLink.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-      var etLink = document.createElement("span");
-      etLink.textContent = "Copiar enlace";
-      bLink.appendChild(etLink);
-      bLink.onclick = function () {
-        crearEnlaceRuta(r).then(function (url) {
-          var listo = function () {
-            etLink.textContent = "Copiado";
-            setTimeout(function () { etLink.textContent = "Copiar enlace"; }, 2000);
-          };
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).then(listo, function () { window.prompt("Copia este enlace:", url); });
-          } else {
-            window.prompt("Copia este enlace:", url);
-          }
-        });
-      };
-      filaBtn.appendChild(bLink);
       acciones.appendChild(filaBtn);
       bloque.appendChild(acciones);
 
@@ -2142,13 +2176,14 @@
         try { localStorage.setItem("kmlClientes", lector.result); } catch (e) {}
         var aviso = resultado.textContent;
         resultado.textContent = aviso + " Guardando para todos los dispositivos...";
-        fetch(BASE + "/clientes.json", {
+        fetchDB(BASE + "/clientes.json", {
           method: "PUT",
           body: JSON.stringify({ texto: lector.result, hora: Date.now() })
         }).then(function (r) {
           if (!r.ok) { throw new Error("no guardó"); }
           resultado.style.color = COL_OK;
           resultado.textContent = aviso + " Guardado: ya se verán en todos los dispositivos.";
+          republicarRutasAux();
         }).catch(function () {
           resultado.style.color = COL_BAD;
           resultado.textContent = aviso + " No se pudo guardar para los demás dispositivos.";
@@ -2161,7 +2196,7 @@
 
   // ---------- Leer ubicaciones de los auxiliares ----------
   function actualizar() {
-    fetch(BASE + "/auxiliares.json")
+    fetchDB(BASE + "/auxiliares.json")
       .then(function (r) { return r.json(); })
       .then(function (datos) {
         datos = datos || {};
@@ -2238,15 +2273,17 @@
   }
 
   // ---------- Cargar los clientes guardados en este navegador ----------
-  try {
-    var guardado = localStorage.getItem("kmlClientes");
-    if (guardado && cargarTexto(guardado)) { primeraVez = false; }
-  } catch (e) {}
+  function cargarLocal() {
+    try {
+      var guardado = localStorage.getItem("kmlClientes");
+      if (guardado && cargarTexto(guardado)) { primeraVez = false; }
+    } catch (e) {}
+  }
 
   // Traer los clientes guardados en la base de datos (los mismos para todos los dispositivos)
   var horaClientes = 0;
   function traerClientes() {
-    fetch(BASE + "/clientes.json")
+    fetchDB(BASE + "/clientes.json")
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.texto || d.hora === horaClientes) { return; }
@@ -2258,7 +2295,6 @@
       })
       .catch(function () {});
   }
-  traerClientes();
 
   document.getElementById("lnkFlota").onclick = function (e) { e.preventDefault(); abrirFlota(); };
   document.getElementById("btnExportar").onclick = exportarReporte;
@@ -2281,6 +2317,7 @@
     info.style.cssText = "font-size:13px;color:#3c4043;";
     info.innerHTML = "Se borrará en <b>TODOS los dispositivos</b> y no se puede deshacer:" +
       "<div style='margin:6px 0 6px 6px'>• Los clientes cargados y sus rutas<br>" +
+      "• Las rutas asignadas a los auxiliares<br>" +
       "• Las placas asignadas a las rutas<br>" +
       "• Los estados y observaciones de hoy (<b>el reporte del día se reinicia</b>)" +
       (conEstado ? " — hoy hay <b>" + conEstado + "</b> con estado registrado" : "") + "</div>" +
@@ -2323,9 +2360,9 @@
       bBor.textContent = "Borrando...";
       try { localStorage.removeItem("kmlClientes"); } catch (e) {}
       var borrar = function (u) {
-        return fetch(BASE + u, { method: "DELETE" }).then(function (r) { if (!r.ok) { throw new Error("falló"); } });
+        return fetchDB(BASE + u, { method: "DELETE" }).then(function (r) { if (!r.ok) { throw new Error("falló"); } });
       };
-      Promise.all([borrar("/clientes.json"), borrar("/asignaciones.json"), borrar("/entregas/" + hoy() + ".json")])
+      Promise.all([borrar("/clientes.json"), borrar("/asignaciones.json"), borrar("/rutaAux.json"), borrar("/entregas/" + hoy() + ".json")])
         .then(function () { location.reload(); })
         .catch(function () {
           msg.textContent = "No se pudo borrar todo. Revisa tu internet e inténtalo de nuevo.";
@@ -2341,8 +2378,224 @@
     inp.focus();
   }
 
-  actualizar();
-  setInterval(actualizar, 5000);
+  // =====================================================================
+  // Administración: cuentas de auxiliares y ruta diaria de cada uno
+  //   usuarios/{uid}  -> { nombre, email, activo }
+  //   rutaAux/{uid}   -> { fecha, hora, r, c, i }  (la ruta de hoy de ese auxiliar)
+  // =====================================================================
+  var CAMPOS_AUX = ["DIRECCION", "VH", "PESO", "CONTACTO", "TELEFONO", "CELULAR", "GUIAS", "DETALLE"];
+  // Al auxiliar solo se le envía lo que debe ver
+  function camposParaAux(campos) {
+    return (campos || []).filter(function (c) {
+      var k = normalizar(c[0]);
+      return CAMPOS_AUX.some(function (p) { return k.indexOf(p) === 0; });
+    });
+  }
+  function cargaRuta(r) {
+    return {
+      fecha: hoy(), hora: Date.now(), r: r.nombre, c: r.color,
+      i: r.items.map(function (it) {
+        return [it.nombre, Math.round(it.latlng.lat * 1e6) / 1e6, Math.round(it.latlng.lng * 1e6) / 1e6, camposParaAux(it.campos)];
+      })
+    };
+  }
+  function publicarRutaAux(uid, r) {
+    return dbJson("/rutaAux/" + uid + ".json", { method: "PUT", body: JSON.stringify(cargaRuta(r)) });
+  }
+  // Vuelve a enviar a cada auxiliar su ruta de hoy con los datos más recientes
+  function republicarRutasAux() {
+    if (rutasInfo.length === 0) { return Promise.resolve(0); }
+    return dbJson("/rutaAux.json").then(function (todo) {
+      var trabajos = [];
+      Object.keys(todo || {}).forEach(function (uid) {
+        var a = todo[uid];
+        if (!a || a.fecha !== hoy()) { return; }
+        var r = rutasInfo.filter(function (x) { return x.nombre === a.r; })[0];
+        if (r) { trabajos.push(publicarRutaAux(uid, r)); }
+      });
+      return Promise.all(trabajos).then(function () { return trabajos.length; });
+    }).catch(function () { return 0; });
+  }
+
+  var appSec = null;
+  // Crea la cuenta con una segunda conexión para no cerrar la sesión del administrador
+  function crearCuentaAux(nombre, usuario, clave) {
+    if (!appSec) { appSec = firebase.initializeApp(FB_CONFIG, "secundaria"); }
+    var authSec = appSec.auth();
+    var email = aEmail(usuario);
+    return authSec.createUserWithEmailAndPassword(email, clave).then(function (cred) {
+      var uid = cred.user.uid;
+      return authSec.signOut().then(function () {
+        return dbJson("/usuarios/" + uid + ".json", {
+          method: "PUT", body: JSON.stringify({ nombre: nombre, email: email, activo: true, creado: Date.now() })
+        });
+      });
+    });
+  }
+
+  function abrirAdmin() {
+    var velo = document.createElement("div");
+    velo.className = "velo";
+    velo.style.zIndex = "2500";
+    var caja = document.createElement("div");
+    caja.className = "modal";
+    caja.style.maxWidth = "520px";
+    var t = document.createElement("h2");
+    t.textContent = "Administración";
+    var ay = document.createElement("div");
+    ay.className = "modalAy";
+    ay.textContent = "Crea las cuentas de los auxiliares y asigna la ruta de hoy. Cada auxiliar entra en ruta.html con su usuario y ve solo esa ruta.";
+
+    // --- Nuevo auxiliar ---
+    var secNuevo = document.createElement("div");
+    secNuevo.className = "admSec";
+    secNuevo.innerHTML = "<h3>Nuevo auxiliar</h3>";
+    var iNom = document.createElement("input"); iNom.className = "campo"; iNom.placeholder = "Nombre (ej. Carlos Pérez)"; iNom.autocomplete = "off";
+    var iUsu = document.createElement("input"); iUsu.className = "campo"; iUsu.placeholder = "Usuario (ej. carlos) o correo"; iUsu.autocomplete = "off"; iUsu.style.marginTop = "8px";
+    iUsu.autocapitalize = "none";
+    var iCla = document.createElement("input"); iCla.className = "campo"; iCla.placeholder = "Contraseña (mínimo 6 caracteres)"; iCla.autocomplete = "off"; iCla.style.marginTop = "8px";
+    var bCrear = document.createElement("button"); bCrear.className = "btn btn-primary"; bCrear.style.marginTop = "8px"; bCrear.textContent = "Crear cuenta";
+    var msgNuevo = document.createElement("div"); msgNuevo.className = "modalMsg";
+    [iNom, iUsu, iCla, bCrear, msgNuevo].forEach(function (e) { secNuevo.appendChild(e); });
+
+    // --- Lista ---
+    var secLista = document.createElement("div");
+    secLista.className = "admSec";
+    secLista.innerHTML = "<h3>Auxiliares</h3>";
+    var lista = document.createElement("div");
+    lista.innerHTML = '<div class="vacio">Cargando...</div>';
+    var msgLista = document.createElement("div"); msgLista.className = "modalMsg";
+    secLista.appendChild(lista);
+    secLista.appendChild(msgLista);
+
+    function mostrarError(m) { msgLista.style.color = "#b42318"; msgLista.textContent = m; }
+
+    function pintar(usuarios, rutas) {
+      lista.innerHTML = "";
+      var uids = Object.keys(usuarios || {}).sort(function (a, b) {
+        return String(usuarios[a].nombre || "").localeCompare(String(usuarios[b].nombre || ""), "es");
+      });
+      if (uids.length === 0) { lista.innerHTML = '<div class="vacio">Aún no hay auxiliares. Crea el primero arriba.</div>'; return; }
+      uids.forEach(function (uid) {
+        var u = usuarios[uid] || {};
+        var asig = rutas && rutas[uid] && rutas[uid].fecha === hoy() ? rutas[uid] : null;
+        var fila = document.createElement("div");
+        fila.className = "admFila" + (u.activo === true ? "" : " off");
+
+        var cab = document.createElement("div"); cab.className = "admCab";
+        var nom = document.createElement("div"); nom.className = "nom";
+        nom.textContent = u.nombre || "(sin nombre)";
+        var sub = document.createElement("div"); sub.className = "sub";
+        sub.textContent = String(u.email || "").replace(/@ruteka\.app$/, "") + (u.activo === true ? "" : " · desactivado");
+        var colN = document.createElement("div"); colN.style.cssText = "flex:1;min-width:0;";
+        colN.appendChild(nom); colN.appendChild(sub);
+        var bAct = document.createElement("button"); bAct.className = "btnMini";
+        bAct.textContent = u.activo === true ? "Desactivar" : "Activar";
+        bAct.onclick = function () {
+          bAct.disabled = true;
+          dbJson("/usuarios/" + uid + ".json", { method: "PATCH", body: JSON.stringify({ activo: u.activo !== true }) })
+            .then(function () { return u.activo === true ? dbJson("/rutaAux/" + uid + ".json", { method: "DELETE" }) : null; })
+            .then(cargar).catch(function () { bAct.disabled = false; mostrarError("No se pudo cambiar el estado. Revisa tu internet."); });
+        };
+        cab.appendChild(colN); cab.appendChild(bAct);
+        fila.appendChild(cab);
+
+        var sel = document.createElement("select"); sel.className = "selVeh";
+        var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Sin ruta hoy"; sel.appendChild(o0);
+        var nombres = rutasInfo.map(function (r) { return r.nombre; });
+        if (asig && nombres.indexOf(asig.r) < 0) { nombres.push(asig.r); }
+        nombres.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+        sel.value = asig ? asig.r : "";
+        sel.disabled = u.activo !== true || (rutasInfo.length === 0 && !asig);
+        sel.onchange = function () {
+          sel.disabled = true;
+          var r = rutasInfo.filter(function (x) { return x.nombre === sel.value; })[0];
+          var op = !sel.value ? dbJson("/rutaAux/" + uid + ".json", { method: "DELETE" }) : (r ? publicarRutaAux(uid, r) : Promise.reject(new Error("ruta")));
+          op.then(function () { msgLista.style.color = "#1a7f4b"; msgLista.textContent = "Ruta guardada."; })
+            .catch(function () { mostrarError("No se pudo guardar la ruta. Revisa tu internet."); })
+            .then(cargar);
+        };
+        fila.appendChild(sel);
+        if (rutasInfo.length === 0 && u.activo === true) {
+          var nota = document.createElement("div"); nota.className = "sub"; nota.style.marginTop = "4px";
+          nota.textContent = "Carga primero los clientes para poder asignar rutas.";
+          fila.appendChild(nota);
+        }
+        lista.appendChild(fila);
+      });
+    }
+
+    function cargar() {
+      Promise.all([dbJson("/usuarios.json"), dbJson("/rutaAux.json")])
+        .then(function (r) { pintar(r[0] || {}, r[1] || {}); })
+        .catch(function () { lista.innerHTML = '<div class="vacio">No se pudo cargar la lista. Revisa tu internet y las reglas de la base de datos.</div>'; });
+    }
+
+    bCrear.onclick = function () {
+      var nombre = iNom.value.trim(), usu = iUsu.value.trim(), cla = iCla.value;
+      msgNuevo.style.color = "#b42318";
+      if (!nombre || !usu) { msgNuevo.textContent = "Escribe el nombre y el usuario."; return; }
+      if (aEmail(usu).split("@")[0] === "") { msgNuevo.textContent = "El usuario no es válido."; return; }
+      if (cla.length < 6) { msgNuevo.textContent = "La contraseña debe tener al menos 6 caracteres."; return; }
+      bCrear.disabled = true; msgNuevo.textContent = "";
+      crearCuentaAux(nombre, usu, cla).then(function () {
+        msgNuevo.style.color = "#1a7f4b";
+        msgNuevo.textContent = "Cuenta creada. Usuario: " + aEmail(usu).replace(/@ruteka\.app$/, "") + " · Contraseña: " + cla;
+        iNom.value = ""; iUsu.value = ""; iCla.value = "";
+        cargar();
+      }).catch(function (err) {
+        msgNuevo.textContent = err && err.code ? textoErrorAuth(err) : "La cuenta se creó pero no se pudo registrar en la base de datos. Revisa las reglas.";
+      }).then(function () { bCrear.disabled = false; });
+    };
+
+    var filaBtn = document.createElement("div"); filaBtn.className = "modalFila";
+    var bRep = document.createElement("button"); bRep.className = "btn btn-sec"; bRep.textContent = "Actualizar rutas enviadas";
+    bRep.title = "Vuelve a enviar a los auxiliares su ruta con los datos de clientes actuales";
+    bRep.onclick = function () {
+      bRep.disabled = true;
+      republicarRutasAux().then(function (n) {
+        msgLista.style.color = "#1a7f4b";
+        msgLista.textContent = n ? "Rutas actualizadas: " + n + "." : "No había rutas de hoy para actualizar.";
+        bRep.disabled = false; cargar();
+      });
+    };
+    var bCer = document.createElement("button"); bCer.className = "btn btn-neutral"; bCer.textContent = "Cerrar";
+    bCer.onclick = function () { document.body.removeChild(velo); };
+    filaBtn.appendChild(bRep); filaBtn.appendChild(bCer);
+
+    [t, ay, secNuevo, secLista, filaBtn].forEach(function (e) { caja.appendChild(e); });
+    velo.appendChild(caja);
+    document.body.appendChild(velo);
+    cargar();
+  }
+  document.getElementById("btnAdmin").onclick = abrirAdmin;
+
+  // ---------- Arranque: solo cuando hay un administrador con sesión ----------
+  var appIniciada = false;
+  function iniciarApp() {
+    cargarLocal();
+    traerClientes();
+    actualizar();
+    setInterval(actualizar, 5000);
+  }
+  auth.onAuthStateChanged(function (u) {
+    var pantalla = document.getElementById("login");
+    if (!u) {
+      pantalla.style.display = "flex";
+      document.getElementById("btnSalir").style.display = "none";
+      document.getElementById("btnAdmin").style.display = "none";
+      return;
+    }
+    if (ADMINS.indexOf(String(u.email || "").toLowerCase()) < 0) {
+      loginMsg.textContent = "Esta cuenta no tiene acceso al panel de administración. Los auxiliares deben entrar por ruta.html.";
+      auth.signOut();
+      return;
+    }
+    pantalla.style.display = "none";
+    document.getElementById("btnSalir").style.display = "inline-flex";
+    document.getElementById("btnAdmin").style.display = "inline-flex";
+    if (!appIniciada) { appIniciada = true; iniciarApp(); }
+  });
 </script>
 </body>
 </html>
