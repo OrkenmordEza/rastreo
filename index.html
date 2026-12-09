@@ -10,122 +10,189 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
-  html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
-  #barra { height: 44px; line-height: 44px; padding: 0 14px; background: #1a73e8; color: white; font-size: 16px; white-space: nowrap; overflow: hidden; }
-  #panel.oculto { display: none; }
-  #btnPanel, #btnLateral { background: rgba(255,255,255,0.2); color: white; border: none; border-radius: 6px; font-size: 15px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
-  #mapa { height: calc(100% - 44px); }
-  .etiqueta { font-weight: bold; font-size: 13px; }
-  .etqCliente { display: none; background: rgba(255,255,255,0.93); border: none; font-weight: bold; font-size: 11px;
+  :root {
+    --navy: #0f2540;
+    --navy-2: #173558;
+    --accent: #1f5fae;
+    --accent-d: #184d90;
+    --bg: #f5f7fa;
+    --line: #e3e8ef;
+    --text: #1c2733;
+    --muted: #667085;
+    --ok: #1a7f4b;
+    --warn: #b45f06;
+    --bad: #b42318;
+    --info: #0b6bcb;
+  }
+  html, body { height: 100%; margin: 0; font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--text); }
+  button, input, select, textarea { font-family: inherit; }
+  input[type=checkbox] { accent-color: var(--accent); }
+
+  /* ---------- Barra superior ---------- */
+  #barra { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 14px; box-sizing: border-box;
+           background: var(--navy); color: #fff; font-size: 14px; white-space: nowrap; overflow: hidden; }
+  .marca { font-weight: 600; font-size: 15px; letter-spacing: 0.3px; margin-right: 6px; padding-right: 14px; border-right: 1px solid rgba(255,255,255,0.22); }
+  #barraTexto { color: rgba(255,255,255,0.72); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .btnBarra { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.3);
+              border-radius: 6px; font-size: 13px; font-weight: 500; padding: 6px 11px; cursor: pointer; }
+  .btnBarra:hover { background: rgba(255,255,255,0.12); }
+  #mapa { height: calc(100% - 48px); }
+  .etiqueta { font-weight: 600; font-size: 12px; color: var(--text); }
+  .etqCliente { display: none; background: rgba(255,255,255,0.95); border: 1px solid var(--line); font-weight: 600; font-size: 11px; color: var(--text);
                 max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; }
   .zoomCerca .etqCliente { display: block; }
 
-  #lateral { position: absolute; top: 44px; left: 0; bottom: 0; width: 280px; max-width: 85%;
-             background: white; z-index: 1100; overflow-y: auto; box-sizing: border-box;
-             padding: 6px 12px 20px 12px; box-shadow: 2px 0 8px rgba(0,0,0,0.3); }
+  /* ---------- Botones y campos ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; width: 100%;
+         padding: 9px 12px; font-size: 13px; font-weight: 600; line-height: 1.2; border-radius: 6px; border: 1px solid transparent; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-d); }
+  .btn-sec { background: #fff; color: var(--accent); border-color: #c5d3e6; }
+  .btn-sec:hover { background: #f2f6fc; }
+  .btn-neutral { background: #fff; color: var(--text); border-color: var(--line); }
+  .btn-neutral:hover { background: #f5f7fa; }
+  .btn-danger { background: var(--bad); color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .campo { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; color: var(--text); border: 1px solid #ccd4df; border-radius: 6px; background: #fff; }
+  .campo:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31,95,174,0.15); }
+
+  /* ---------- Barra lateral ---------- */
+  #lateral { position: absolute; top: 48px; left: 0; bottom: 0; width: 320px; max-width: 88%;
+             background: #fff; z-index: 1100; overflow-y: auto; box-sizing: border-box;
+             padding: 4px 14px 24px 14px; border-right: 1px solid var(--line); box-shadow: 2px 0 10px rgba(15,37,64,0.12); }
   #lateral.oculto { display: none; }
-  #lateral h3 { font-size: 12px; letter-spacing: 0.6px; color: #5f6368; margin: 14px 0 4px 0; }
-  .fila { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
-  .fila:hover { background: #f1f3f4; }
-  .fila.sel { background: #e8f0fe; }
-  .pto { width: 13px; height: 13px; border-radius: 50%; flex: none; border: 2px solid white; box-shadow: 0 0 0 1px #bbb; }
-  .nom { font-size: 15px; font-weight: bold; color: #202124; }
-  .sub { font-size: 12px; color: #777; }
-  .vacio { font-size: 13px; color: #888; padding: 6px; }
-  .cant { color: #888; font-size: 13px; margin-left: 4px; }
-  .fila input { margin: 0; width: 17px; height: 17px; flex: none; }
-  .pinmini { flex: none; display: inline-block; }
-  .flecha { width: 14px; color: #5f6368; font-size: 12px; flex: none; text-align: center; }
-  .cliente { padding: 5px 6px 5px 40px; gap: 8px; }
-  .cliente .nom { font-size: 13px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #lateral h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase;
+                margin: 18px 0 8px 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .fila { display: flex; align-items: center; gap: 9px; padding: 8px 6px; border-radius: 6px; cursor: pointer; }
+  .fila:hover { background: #f2f5f9; }
+  .fila.sel { background: #e8f0fb; }
+  .pto { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 2px solid white; box-shadow: 0 0 0 1px #b8c1ce; }
+  .nom { font-size: 14px; font-weight: 600; color: var(--text); }
+  .sub { font-size: 12px; color: var(--muted); }
+  .vacio { font-size: 13px; color: var(--muted); padding: 6px; }
+  .fila input { margin: 0; width: 16px; height: 16px; flex: none; }
+  .pinmini { flex: none; display: inline-block; line-height: 0; }
+  .flecha { width: 12px; color: var(--muted); font-size: 11px; flex: none; text-align: center; }
   .minipto { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; padding: 1px 6px; border-radius: 3px; margin-left: 6px; color: #fff; vertical-align: middle; }
 
-  #panel { position: absolute; top: 54px; right: 10px; z-index: 1000; width: 250px;
-           background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
-  #panel select, #panel button, .btnArchivo { width: 100%; font-size: 16px; padding: 8px; margin-top: 8px; box-sizing: border-box; }
-  #panel button { background: #1a73e8; color: white; border: none; border-radius: 6px; }
-  .btnArchivo { display: block; text-align: center; background: #5f6368; color: white; border-radius: 6px; cursor: pointer; }
-  #ayuda { font-size: 13px; color: #555; }
-  #resultado { margin-top: 10px; font-size: 16px; font-weight: bold; color: #188038; }
-  .pin { background: none; border: none; }
-  .ficha-titulo { font-weight: bold; font-size: 15px; margin-bottom: 6px; line-height: 1.25; }
-  .ficha-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
-  .ficha-etq { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.4px; }
-  .ficha-val { font-size: 14px; margin-bottom: 7px; line-height: 1.3; }
+  /* ---------- Rutas ---------- */
+  .rutaBloque { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; background: #fff; overflow: hidden; }
+  .rutaBloque.abierta { box-shadow: 0 1px 5px rgba(15,37,64,0.10); }
+  .rutaCab { display: flex; align-items: center; gap: 9px; padding: 10px; cursor: pointer; }
+  .rutaCab:hover { background: #f7f9fc; }
+  .rutaTit { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .rutaMeta { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .rutaMeta.exc { color: var(--bad); font-weight: 600; }
+  .barraAv { height: 3px; background: #e6eaf0; border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .barraAv > div { height: 100%; background: var(--ok); }
+  .accionesRuta { padding: 2px 12px 12px 12px; border-top: 1px solid var(--line); background: #fafbfd; display: flex; flex-direction: column; gap: 8px; }
+  .lblVeh { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.6px; text-transform: uppercase; margin-top: 10px; }
+  .selVeh { width: 100%; font-size: 13px; padding: 8px; border: 1px solid #ccd4df; border-radius: 6px; background: #fff; color: var(--text); box-sizing: border-box; }
+  .avisoCap { font-size: 12px; color: var(--bad); line-height: 1.35; }
+  .filaBtnRuta { display: flex; gap: 8px; }
+  .filaBtnRuta .btn { flex: 1; white-space: nowrap; padding: 9px 6px; }
+  .listaClientes { padding: 0 0 4px 0; }
+  .cliente { display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border-top: 1px solid #f0f3f7; }
+  .cliente:hover { background: #f2f5f9; }
+  .cliente .nom { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { flex: none; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 10px; letter-spacing: 0.2px; }
 
-  .accionesRuta { padding: 6px 8px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-  .lblVeh { font-size: 11px; color: #5f6368; letter-spacing: 0.4px; text-transform: uppercase; }
-  .selVeh { width: 100%; font-size: 14px; padding: 8px; border: 1px solid #dadce0; border-radius: 8px; background: #fff; box-sizing: border-box; }
-  .avisoCap { font-size: 12px; color: #d93025; line-height: 1.3; }
-  .filaBtnRuta { display: flex; gap: 8px; margin-top: 2px; align-items: center; }
-  .cajaLink { flex: none; display: flex; flex-direction: column; align-items: center; width: 62px; }
-  .btnLink { width: 38px; height: 38px; border-radius: 50%; border: none; background: #5b7cfa; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-  .btnLink:hover { background: #4a69e0; }
-  .etLink { font-size: 11px; color: #5f6368; margin-top: 3px; white-space: nowrap; }
-  .btnRuta { flex: 1; font-size: 13px; font-weight: bold; padding: 9px 6px; border-radius: 8px; border: 1px solid #1a73e8;
-             background: #1a73e8; color: #fff; cursor: pointer; white-space: nowrap; }
-  .btnRuta:hover { background: #1765cc; }
-  .btnRuta.sec { background: #fff; color: #1a73e8; }
-  .btnRuta.sec:hover { background: #e8f0fe; }
-
-  .tblFlota { width: 100%; border-collapse: collapse; font: 14px Arial, sans-serif; }
-  .tblFlota th { background: #f1f3f4; color: #5f6368; font-size: 12px; text-align: left; padding: 7px 8px; border: 1px solid #dadce0; position: sticky; top: 0; }
-  .tblFlota td { border: 1px solid #dadce0; padding: 0; }
-  .tblFlota td.nfila { width: 30px; text-align: center; background: #f8f9fa; color: #80868b; font-size: 12px; }
-  .tblFlota input { width: 100%; box-sizing: border-box; border: none; padding: 9px 8px; font: 14px Arial, sans-serif; background: transparent; outline: none; }
-  .tblFlota input:focus { box-shadow: inset 0 0 0 2px #1a73e8; }
-  .tblFlota input.kg { text-align: right; }
-  .tblFlota input.mal { background: #fce8e6; }
-  .tblFlota td.quitar { width: 34px; text-align: center; }
-  .tblFlota td.quitar button { border: none; background: none; color: #80868b; cursor: pointer; font-size: 15px; padding: 6px 8px; }
-  .tblFlota td.quitar button:hover { color: #d93025; }
-  .btnExport { width: 100%; padding: 10px; font-size: 14px; font-weight: bold; border-radius: 8px; border: 1px solid #188038;
-               background: #188038; color: #fff; cursor: pointer; margin-top: 4px; }
-  .btnExport:hover { background: #137333; }
-  #panelCab { margin: -12px -12px 0 -12px; padding: 9px 12px; background: #1a73e8; color: #fff; font-weight: bold; font-size: 14px;
-              border-radius: 8px 8px 0 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
-  #panel.plegado #panelCab { border-radius: 8px; }
+  /* ---------- Panel de cliente ---------- */
+  #panel { position: absolute; top: 58px; right: 10px; z-index: 1000; width: 264px; background: #fff; border: 1px solid var(--line);
+           border-radius: 8px; box-shadow: 0 4px 16px rgba(15,37,64,0.22); overflow: hidden; }
+  #panel.oculto { display: none; }
+  #panelCab { padding: 10px 14px; background: var(--navy); color: #fff; font-weight: 600; font-size: 13px; letter-spacing: 0.3px;
+              cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
   #panel.plegado #panelCuerpo { display: none; }
-  #panelCuerpo { padding-top: 2px; }
-  .lblSel { font-size: 12px; color: #5f6368; margin-top: 10px; }
+  #panelCuerpo { padding: 12px 14px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+  #ayuda { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  #resultado { font-size: 13px; font-weight: 600; color: var(--ok); line-height: 1.35; }
+  #resultado:empty { display: none; }
+
+  /* ---------- Fichas de cliente (popup) ---------- */
+  .pin { background: none; border: none; }
+  .leaflet-popup-content-wrapper { border-radius: 8px; }
+  .leaflet-popup-content { font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  .ficha-titulo { font-weight: 600; font-size: 15px; margin-bottom: 6px; line-height: 1.25; color: var(--text); }
+  .ficha-ruta { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+  .ficha-etq { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .ficha-val { font-size: 13px; margin-bottom: 7px; line-height: 1.35; }
+
+  /* ---------- Ventanas (modales) ---------- */
+  .velo { position: fixed; inset: 0; background: rgba(15,37,64,0.5); z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 12px; }
+  .modal { background: #fff; border-radius: 10px; padding: 18px; width: 100%; max-width: 420px; box-sizing: border-box; max-height: 92vh; overflow: auto;
+           box-shadow: 0 12px 40px rgba(0,0,0,0.3); font-size: 14px; line-height: 1.45; }
+  .modal h2 { margin: 0 0 6px 0; font-size: 16px; font-weight: 600; color: var(--text); }
+  .modal h2.peligro { color: var(--bad); }
+  .modalAy { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .modalMsg { font-size: 12px; color: var(--bad); min-height: 16px; margin-top: 6px; }
+  .modalFila { display: flex; gap: 8px; margin-top: 8px; }
+  .tblFlota { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .tblFlota th { background: #f1f4f8; color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; padding: 7px 8px; border: 1px solid var(--line); position: sticky; top: 0; }
+  .tblFlota td { border: 1px solid var(--line); padding: 0; }
+  .tblFlota td.nfila { width: 30px; text-align: center; background: #f8f9fb; color: #8a94a3; font-size: 12px; }
+  .tblFlota input { width: 100%; box-sizing: border-box; border: none; padding: 9px 8px; font-size: 14px; background: transparent; outline: none; }
+  .tblFlota input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+  .tblFlota input.kg { text-align: right; }
+  .tblFlota input.mal { background: #fdecea; }
+  .tblFlota td.quitar { width: 34px; text-align: center; }
+  .tblFlota td.quitar button { border: none; background: none; color: #8a94a3; cursor: pointer; font-size: 14px; padding: 6px 8px; }
+  .tblFlota td.quitar button:hover { color: var(--bad); }
+
+  /* ---------- Paneles flotantes (alertas y ranking) ---------- */
+  .flotante { position: fixed; z-index: 1100; background: #fff; border: 1px solid var(--line); border-radius: 8px;
+              box-shadow: 0 4px 16px rgba(15,37,64,0.22); font-size: 13px; display: none; overflow: auto; }
+  .flotCab { padding: 8px 12px; font-weight: 600; display: flex; gap: 8px; align-items: center; cursor: pointer; color: #fff; }
+  .alertaFila { padding: 7px 12px; border-top: 1px solid var(--line); line-height: 1.35; }
+  .btnMini { flex: none; border: 1px solid #c5d3e6; border-radius: 5px; background: #fff; color: var(--accent); padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .btnMini:hover { background: #f2f6fc; }
+
+  @media (max-width: 700px) { .marca { display: none; } }
 </style>
 </head>
 <body>
-  <div id="barra"><button id="btnLateral">☰ Lista</button><button id="btnPanel">⚙ Panel</button><span id="barraTexto">Cargando...</span></div>
+  <div id="barra">
+    <span class="marca">Rastreo de auxiliares</span>
+    <button class="btnBarra" id="btnLateral"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Lista</button>
+    <button class="btnBarra" id="btnPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>Panel</button>
+    <span id="barraTexto">Cargando...</span>
+  </div>
   <div id="mapa"></div>
 
   <div id="lateral">
-    <h3>BUSCAR CLIENTE</h3>
-    <input id="txtBuscarCliente" placeholder="Nombre o dirección..." autocomplete="off"
-           style="width:100%;font-size:15px;padding:8px;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;">
+    <h3>Buscar cliente</h3>
+    <input id="txtBuscarCliente" class="campo" placeholder="Nombre o dirección" autocomplete="off">
     <div id="resBusqueda"></div>
-    <h3>AUXILIARES</h3>
+    <h3>Auxiliares</h3>
     <div id="listaAux"><div class="vacio">Esperando ubicaciones...</div></div>
-    <h3>RUTAS</h3>
-    <div style="padding:0 6px 4px 6px;"><a href="#" id="lnkFlota" style="font-size:12px;color:#1a73e8;">🚚 Administrar flota (placas)</a></div>
+    <h3>Rutas</h3>
+    <button id="lnkFlota" class="btn btn-neutral" style="margin-bottom:6px;">Administrar flota (placas)</button>
     <div id="listaRutas"><div class="vacio">Carga tu archivo de clientes (CSV o KML) para ver las rutas.</div></div>
-    <h3>REPORTE</h3>
-    <div style="padding:0 6px 4px 6px;"><button id="btnExportar" class="btnExport">📊 Exportar reporte del día (Excel)</button></div>
+    <h3>Reporte</h3>
+    <button id="btnExportar" class="btn btn-primary">Exportar reporte del día (Excel)</button>
   </div>
 
   <div id="panel">
-    <div id="panelCab"><span>⚙ Panel de cliente</span><span id="panelFlecha">▾</span></div>
+    <div id="panelCab"><span>Panel de cliente</span><span id="panelFlecha">▾</span></div>
     <div id="panelCuerpo">
-    <label class="btnArchivo" for="archivoKML" style="margin-top:0">Cargar clientes (CSV o KML)</label>
-    <input type="file" id="archivoKML" style="display:none">
-    <button id="btnOlvidar" style="background:#fff;color:#5f6368;border:1px solid #bbb;font-size:13px;padding:5px;">Olvidar clientes guardados</button>
-    <div id="ayuda" style="margin-top:8px">Haz clic en un cliente (o en cualquier punto del mapa), o escribe una dirección. Abajo verás quién llega primero; también puedes abrir Google Maps con tráfico.</div>
-    <input id="txtDireccion" placeholder="Dirección del cliente" style="width:100%;font-size:16px;padding:8px;margin-top:8px;box-sizing:border-box;">
-    <button id="btnBuscar" style="background:#5f6368;">Buscar dirección</button>
-    <div class="lblSel">Auxiliar para Google Maps (se elige solo el que llega primero)</div>
-    <select id="selAux" style="margin-top:4px"></select>
-    <button id="btnGoogle" style="background:#188038;">🧭 Ver en Google Maps (con tráfico)</button>
-    <div id="resultado"></div>
+      <label class="btn btn-primary" for="archivoKML" style="cursor:pointer;">Cargar clientes (CSV o KML)</label>
+      <input type="file" id="archivoKML" style="display:none">
+      <button id="btnOlvidar" class="btn btn-neutral">Borrar clientes guardados</button>
+      <div id="ayuda">Selecciona un cliente en el mapa o escribe una dirección. El panel inferior mostrará qué auxiliar llega primero.</div>
+      <input id="txtDireccion" class="campo" placeholder="Dirección del cliente">
+      <button id="btnBuscar" class="btn btn-sec">Buscar dirección</button>
+      <div id="resultado"></div>
     </div>
   </div>
 
+  <!-- Selección interna del auxiliar (no se muestra) -->
+  <select id="selAux" style="display:none"></select>
+
 <script>
   var BASE = "https://rastreo-auxiliares-default-rtdb.firebaseio.com";
+
+  var COL_OK = "#1a7f4b", COL_BAD = "#b42318", COL_WARN = "#b45f06", COL_MUTED = "#667085";
 
   var mapa = L.map("mapa", { zoomControl: false }).setView([-12.05, -77.04], 11);
   L.control.zoom({ position: "bottomright" }).addTo(mapa);
@@ -179,9 +246,9 @@
   };
 
   function colorPorEdad(minutos) {
-    if (minutos < 2) return "#188038";
-    if (minutos < 10) return "#f9ab00";
-    return "#80868b";
+    if (minutos < 2) return "#1a7f4b";
+    if (minutos < 10) return "#d9a006";
+    return "#8a94a3";
   }
 
   function hace(min) {
@@ -196,7 +263,7 @@
   function resaltarSeleccion() {
     Object.keys(marcadores).forEach(function (n) {
       var sel = (n === selAux.value);
-      marcadores[n].setStyle({ color: sel ? "#1a73e8" : "white", weight: sel ? 4 : 2 });
+      marcadores[n].setStyle({ color: sel ? "#1f5fae" : "white", weight: sel ? 4 : 2 });
     });
   }
 
@@ -258,12 +325,18 @@
       caja.appendChild(sub);
 
       var otros = duplicadosDe(n);
-      if (otros.length > 0) { nom.textContent = n + " ⚠️"; }
+      if (otros.length > 0) {
+        var tg = document.createElement("span");
+        tg.className = "tag";
+        tg.style.background = COL_WARN;
+        tg.textContent = "ID repetido";
+        nom.appendChild(tg);
+      }
 
       var flechaAux = document.createElement("span");
       flechaAux.textContent = detallesAbiertos[n] ? "▾" : "▸";
       flechaAux.title = "Ver detalles";
-      flechaAux.style.cssText = "margin-left:auto;padding:4px 8px;color:#5f6368;font-size:13px;";
+      flechaAux.style.cssText = "margin-left:auto;padding:4px 8px;color:#667085;font-size:12px;";
       flechaAux.onclick = function (e) {
         e.stopPropagation();
         detallesAbiertos[n] = !detallesAbiertos[n];
@@ -282,7 +355,7 @@
       if (detallesAbiertos[n]) {
         var d = info.datos || {};
         var det = document.createElement("div");
-        det.style.cssText = "margin:0 6px 6px 36px;padding:6px 8px;background:#f8f9fa;border-radius:6px;font-size:12px;color:#444;line-height:1.6;word-break:break-all;";
+        det.style.cssText = "margin:0 6px 6px 26px;padding:8px 10px;background:#f5f7fa;border:1px solid #e3e8ef;border-radius:6px;font-size:12px;color:#444;line-height:1.6;word-break:break-all;";
         lineaDetalle(det, "ID del dispositivo", d.id);
         lineaDetalle(det, "IP", d.ip);
         var bat = d.bateria !== undefined ? d.bateria : d.batt;
@@ -290,8 +363,8 @@
         lineaDetalle(det, "Última señal", d.hora ? new Date(d.hora).toLocaleString() : "");
         if (otros.length > 0) {
           var aviso = document.createElement("div");
-          aviso.style.cssText = "margin-top:4px;color:#b06000;font-weight:bold;";
-          aviso.textContent = "⚠️ Este mismo dispositivo también aparece como: " + otros.join(", ");
+          aviso.style.cssText = "margin-top:4px;color:" + COL_WARN + ";font-weight:600;";
+          aviso.textContent = "Este mismo dispositivo también aparece como: " + otros.join(", ");
           det.appendChild(aviso);
         }
         cont.appendChild(det);
@@ -301,7 +374,7 @@
 
   selAux.onchange = function () { resaltarSeleccion(); dibujarAux(); };
 
-  // ---------- Marcar al cliente (anillo rojo) ----------
+  // ---------- Marcar al cliente (anillo) ----------
   function ponerCliente(latlng, nombre) {
     rankingAuxiliares(latlng, nombre);
     clientePunto = latlng;
@@ -312,15 +385,14 @@
       clienteMarcador.setTooltipContent(etiqueta);
     } else {
       clienteMarcador = L.circleMarker(latlng, {
-        radius: 14, color: "#d93025", weight: 4, fillColor: "#d93025", fillOpacity: 0.15,
+        radius: 14, color: COL_BAD, weight: 3, fillColor: COL_BAD, fillOpacity: 0.12,
         bubblingMouseEvents: false, interactive: false
       }).addTo(mapa);
       clienteMarcador.bindTooltip(etiqueta, {
         permanent: true, direction: "bottom", offset: [0, 4], className: "etiqueta"
       });
     }
-    resultado.style.color = "#188038";
-    resultado.textContent = "Cliente marcado. Mira abajo quién llega primero o abre Google Maps con tráfico.";
+    resultado.textContent = "";
   }
 
   mapa.on("click", function (e) { ponerCliente(e.latlng, ""); });
@@ -329,11 +401,11 @@
   function buscarDireccion() {
     var texto = document.getElementById("txtDireccion").value.trim();
     if (!texto) {
-      resultado.style.color = "#d93025";
+      resultado.style.color = COL_BAD;
       resultado.textContent = "Escribe una dirección primero.";
       return;
     }
-    resultado.style.color = "#555";
+    resultado.style.color = COL_MUTED;
     resultado.textContent = "Buscando...";
 
     var base = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pe&q=" +
@@ -348,18 +420,18 @@
       })
       .then(function (lista) {
         if (!lista || lista.length === 0) {
-          resultado.style.color = "#d93025";
+          resultado.style.color = COL_BAD;
           resultado.textContent = "No encontré esa dirección. Prueba con menos datos (calle y distrito) o marca el punto en el mapa.";
           return;
         }
         var punto = L.latLng(parseFloat(lista[0].lat), parseFloat(lista[0].lon));
         mapa.setView(punto, 17);
         ponerCliente(punto, texto);
-        resultado.style.color = "#188038";
+        resultado.style.color = COL_OK;
         resultado.textContent = "Dirección ubicada. Si el punto no es exacto, haz clic en el lugar correcto del mapa.";
       })
       .catch(function () {
-        resultado.style.color = "#d93025";
+        resultado.style.color = COL_BAD;
         resultado.textContent = "No se pudo buscar. Revisa tu internet e intenta de nuevo.";
       });
   }
@@ -367,17 +439,6 @@
   document.getElementById("btnBuscar").onclick = buscarDireccion;
   document.getElementById("txtDireccion").onkeydown = function (e) {
     if (e.key === "Enter") { buscarDireccion(); }
-  };
-
-  // ---------- Abrir en Google Maps (tráfico real) desde el auxiliar elegido hasta el cliente ----------
-  document.getElementById("btnGoogle").onclick = function () {
-    if (!clientePunto) {
-      resultado.style.color = "#d93025";
-      resultado.textContent = "Primero marca al cliente en el mapa.";
-      return;
-    }
-    var p = posiciones[selAux.value];
-    window.open(urlNavegar(clientePunto.lat, clientePunto.lng, p ? p.pos : null), "_blank");
   };
 
   // ---------- Clientes desde un archivo CSV o KML (se lee en tu equipo, no se sube) ----------
@@ -645,7 +706,7 @@
       det.style.cssText = "margin:0 0 8px 0;";
       var sm = document.createElement("summary");
       sm.textContent = "Ver detalle por guía";
-      sm.style.cssText = "cursor:pointer;font-size:13px;color:#1a73e8;font-weight:bold;";
+      sm.style.cssText = "cursor:pointer;font-size:13px;color:#1f5fae;font-weight:600;";
       det.appendChild(sm);
       detalle.forEach(function (tx) {
         var f = document.createElement("div");
@@ -662,8 +723,9 @@
     div.appendChild(boxEstado);
 
     var nav = document.createElement("button");
-    nav.textContent = "🧭 Navegar en Google Maps";
-    nav.style.cssText = "width:100%;margin-top:6px;padding:9px;font-size:14px;border:none;border-radius:8px;background:#1a73e8;color:white;cursor:pointer;";
+    nav.className = "btn btn-primary";
+    nav.textContent = "Navegar en Google Maps";
+    nav.style.marginTop = "6px";
     nav.onclick = function () { window.open(urlNavegar(lat, lng), "_blank"); };
     div.appendChild(nav);
     return div;
@@ -684,7 +746,7 @@
 
   function iconoPin(color, guias, est) {
     var globo = (guias > 1)
-      ? '<span style="position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;line-height:16px;padding:0 1px;border-radius:10px;background:#d93025;color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + guias + '</span>'
+      ? '<span style="position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;line-height:16px;padding:0 1px;border-radius:10px;background:#b42318;color:#fff;font:bold 11px Arial;text-align:center;border:2px solid #fff;">' + guias + '</span>'
       : "";
     return L.divIcon({
       className: "pin", html: svgPin(color, 28, 38) + globo + insignia(est),
@@ -881,7 +943,7 @@
   };
 
   // =====================================================================
-  // NUEVO: entregas, capacidad, horarios VH, alertas y ranking de auxiliares
+  // Entregas, capacidad, horarios VH, alertas y ranking de auxiliares
   // =====================================================================
   var SIN_SENAL_MIN = 10;     // minutos sin señal para avisar
   var BATERIA_MIN = 20;       // % de batería para avisar
@@ -910,18 +972,18 @@
     return it._k;
   }
   var ESTADOS = {
-    atendido:     { txt: "Atendido",     icono: "✅", simbolo: "✓", color: "#188038" },
-    ajuste:       { txt: "Ajuste",       icono: "🛠", simbolo: "A", color: "#0288d1" },
-    reprogramado: { txt: "Reprogramado", icono: "🔁", simbolo: "↻", color: "#e37400" },
-    no_entregado: { txt: "No entregado", icono: "❌", simbolo: "✕", color: "#d93025" }
+    atendido:     { txt: "Atendido",     simbolo: "✓", color: "#1a7f4b" },
+    ajuste:       { txt: "Ajuste",       simbolo: "A", color: "#0b6bcb" },
+    reprogramado: { txt: "Reprogramado", simbolo: "↻", color: "#b45f06" },
+    no_entregado: { txt: "No entregado", simbolo: "✕", color: "#b42318" }
   };
 
   // Caja con los 4 estados + observación (se usa dentro de la ficha del cliente)
   function crearCajaEstado(onGuardar, onQuitar) {
     var caja = document.createElement("div");
-    caja.style.cssText = "margin:8px 0 4px 0;padding-top:8px;border-top:1px solid #eee;";
+    caja.style.cssText = "margin:8px 0 4px 0;padding-top:8px;border-top:1px solid #e3e8ef;";
     var et = document.createElement("div");
-    et.style.cssText = "font-size:11px;color:#777;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:5px;";
+    et.style.cssText = "font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;";
     et.textContent = "Estado de la entrega";
     var grid = document.createElement("div");
     grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
@@ -929,14 +991,14 @@
     function pintar() {
       Object.keys(botones).forEach(function (k) {
         var on = (k === sel), c = ESTADOS[k].color;
-        botones[k].style.cssText = "padding:8px 4px;font-size:13px;font-weight:bold;border-radius:8px;cursor:pointer;border:2px solid " +
+        botones[k].style.cssText = "padding:8px 4px;font-size:12px;font-weight:600;border-radius:6px;cursor:pointer;border:1px solid " +
           c + ";background:" + (on ? c : "#fff") + ";color:" + (on ? "#fff" : c) + ";";
       });
     }
     Object.keys(ESTADOS).forEach(function (k) {
       var b = document.createElement("button");
       b.type = "button";
-      b.textContent = ESTADOS[k].icono + " " + ESTADOS[k].txt;
+      b.textContent = ESTADOS[k].txt;
       b.onclick = function () { sel = k; pintar(); };
       botones[k] = b;
       grid.appendChild(b);
@@ -944,20 +1006,22 @@
     var ta = document.createElement("textarea");
     ta.rows = 2;
     ta.placeholder = "Observación (opcional)";
-    ta.style.cssText = "width:100%;box-sizing:border-box;margin-top:6px;padding:6px;font:13px Arial,sans-serif;border:1px solid #bbb;border-radius:6px;resize:vertical;";
+    ta.className = "campo";
+    ta.style.cssText = "margin-top:6px;font-size:13px;resize:vertical;";
     ta.addEventListener("keydown", function (e) { e.stopPropagation(); });
     var msg = document.createElement("div");
-    msg.style.cssText = "font-size:12px;color:#d93025;min-height:14px;";
+    msg.style.cssText = "font-size:12px;color:#b42318;min-height:14px;";
     var fila = document.createElement("div");
     fila.style.cssText = "display:flex;gap:6px;margin-top:2px;";
     var bG = document.createElement("button");
     bG.type = "button";
+    bG.className = "btn btn-primary";
     bG.textContent = "Guardar estado";
-    bG.style.cssText = "flex:1;padding:9px;font-size:14px;font-weight:bold;border:none;border-radius:8px;background:#1a73e8;color:#fff;cursor:pointer;";
     var bQ = document.createElement("button");
     bQ.type = "button";
+    bQ.className = "btn btn-neutral";
     bQ.textContent = "Quitar";
-    bQ.style.cssText = "padding:9px 12px;font-size:14px;border:none;border-radius:8px;background:#e8eaed;color:#202124;cursor:pointer;display:none;";
+    bQ.style.cssText = "width:auto;display:none;";
     bG.onclick = function () {
       if (!sel) { msg.textContent = "Elige un estado."; return; }
       msg.textContent = "";
@@ -970,7 +1034,7 @@
     function refrescar(estado, obs) {
       sel = ESTADOS[estado] ? estado : "";
       ta.value = obs || "";
-      bQ.style.display = sel ? "block" : "none";
+      bQ.style.display = sel ? "inline-flex" : "none";
       msg.textContent = "";
       pintar();
     }
@@ -1026,7 +1090,6 @@
     t += " kg";
     if (sinEntregarRuta(r)) { t += " · " + sinEntregarRuta(r) + " sin entregar"; }
     if (r.guias !== r.items.length) { t += " · " + r.guias + " guías"; }
-    if (excede(r)) { t = "⚠ " + t; }
     return t;
   }
 
@@ -1083,23 +1146,23 @@
     (it.campos || []).forEach(function (c) { if (!t && String(c[0]).toUpperCase() === "VH") { t = c[1]; } });
     return t;
   }
-  // Icono y color para la fila de un cliente en la barra lateral
+  // Etiqueta y color para la fila de un cliente en la barra lateral
   function marcaCliente(r, it) {
     var est = estadoDe(r, it);
-    if (est) { return { icono: ESTADOS[est.estado].icono + " ", color: ESTADOS[est.estado].color }; }
+    if (est) { return { txt: ESTADOS[est.estado].txt, color: ESTADOS[est.estado].color }; }
     var ev = estadoVH(vhDe(it), new Date());
-    if (ev && ev.est === "vencida") { return { icono: "⛔ ", color: "#d93025" }; }
-    if (ev && ev.est === "por") { return { icono: "⏰ ", color: "#e37400" }; }
-    return { icono: "", color: "" };
+    if (ev && ev.est === "vencida") { return { txt: "Vencido", color: COL_BAD }; }
+    if (ev && ev.est === "por") { return { txt: "Por vencer", color: COL_WARN }; }
+    return { txt: "", color: "" };
   }
 
-  // ---- Pin del mapa: verde si está entregado ----
+  // ---- Pin del mapa: conserva el color de su ruta; el estado va en una insignia ----
   function refrescarPinCliente(r, it) {
     var est = estadoDe(r, it);
     var clave = est ? est.estado : "";
     if ((it._est || "") === clave) { return; }
     it._est = clave;
-    var c = it.colorPin || r.color;   // el pin conserva el color de su ruta; el estado va en una insignia
+    var c = it.colorPin || r.color;
     if (it.marcador && it.marcador.setIcon) {
       it.marcador.setIcon(iconoPin(c, it.guias, clave));
     } else if (it.marcador && it.marcador.setStyle) {
@@ -1255,18 +1318,19 @@
   // ---- Administrar flota: tabla tipo Excel (placa y capacidad máxima) ----
   function abrirFlota() {
     var velo = document.createElement("div");
-    velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2000;display:flex;align-items:center;justify-content:center;padding:12px;";
+    velo.className = "velo";
+    velo.style.zIndex = "2000";
     var caja = document.createElement("div");
-    caja.style.cssText = "background:#fff;border-radius:10px;padding:14px;width:100%;max-width:400px;box-sizing:border-box;font:14px Arial,sans-serif;";
-    var t = document.createElement("div");
-    t.style.cssText = "font-weight:bold;font-size:16px;margin-bottom:6px;";
-    t.textContent = "🚚 Flota: placa y capacidad máxima";
+    caja.className = "modal";
+    caja.style.maxWidth = "400px";
+    var t = document.createElement("h2");
+    t.textContent = "Flota: placa y capacidad máxima";
     var ay = document.createElement("div");
-    ay.style.cssText = "font-size:12px;color:#666;margin-bottom:8px;";
+    ay.className = "modalAy";
     ay.textContent = "Una fila por vehículo. También puedes pegar varias filas desde Excel.";
 
     var envoltorio = document.createElement("div");
-    envoltorio.style.cssText = "max-height:50vh;overflow:auto;border:1px solid #dadce0;border-radius:6px;";
+    envoltorio.style.cssText = "max-height:50vh;overflow:auto;border:1px solid #e3e8ef;border-radius:6px;";
     var tabla = document.createElement("table");
     tabla.className = "tblFlota";
     tabla.innerHTML = '<thead><tr><th></th><th>Placa</th><th style="text-align:right">Capacidad máx. (kg)</th><th></th></tr></thead>';
@@ -1325,22 +1389,21 @@
     });
 
     var bAgregar = document.createElement("button");
-    bAgregar.textContent = "＋ Agregar vehículo";
-    bAgregar.style.cssText = "width:100%;margin-top:8px;padding:9px;font-size:14px;border:1px dashed #1a73e8;border-radius:8px;background:#fff;color:#1a73e8;cursor:pointer;";
+    bAgregar.className = "btn btn-sec";
+    bAgregar.textContent = "+ Agregar vehículo";
+    bAgregar.style.marginTop = "8px";
     bAgregar.onclick = function () { agregarFila("", "").focus(); envoltorio.scrollTop = envoltorio.scrollHeight; };
 
     var msg = document.createElement("div");
-    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:6px;";
+    msg.className = "modalMsg";
     var fila = document.createElement("div");
-    fila.style.cssText = "display:flex;gap:8px;margin-top:6px;";
-    function boton(txt, fondo, color) {
-      var b = document.createElement("button");
-      b.textContent = txt;
-      b.style.cssText = "flex:1;padding:10px;font-size:15px;border:none;border-radius:8px;cursor:pointer;background:" + fondo + ";color:" + color + ";";
-      return b;
-    }
-    var bCan = boton("Cancelar", "#e8eaed", "#202124");
-    var bGua = boton("Guardar", "#1a73e8", "#fff");
+    fila.className = "modalFila";
+    var bCan = document.createElement("button");
+    bCan.className = "btn btn-neutral";
+    bCan.textContent = "Cancelar";
+    var bGua = document.createElement("button");
+    bGua.className = "btn btn-primary";
+    bGua.textContent = "Guardar";
     bCan.onclick = function () { document.body.removeChild(velo); };
     bGua.onclick = function () {
       var nueva = {}, errores = 0;
@@ -1369,30 +1432,29 @@
     document.body.appendChild(velo);
   }
 
-  // ---- Panel de alertas (arriba a la derecha) ----
+  // ---- Panel de alertas (abajo a la izquierda) ----
   var panelAlertas = document.createElement("div");
-  panelAlertas.style.cssText = "position:fixed;bottom:20px;left:10px;z-index:1100;max-width:270px;max-height:45vh;" +
-    "overflow:auto;background:#fff;border:1px solid #d93025;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
-    "font:13px Arial,sans-serif;display:none;";
-  panelAlertas.style.left = window.innerWidth >= 700 ? "300px" : "10px";
+  panelAlertas.className = "flotante";
+  panelAlertas.style.cssText = "bottom:20px;max-width:290px;max-height:45vh;border-left:3px solid " + COL_BAD + ";";
+  panelAlertas.style.left = window.innerWidth >= 700 ? "336px" : "10px";
   document.body.appendChild(panelAlertas);
   var alertasPlegado = false;
 
   function revisarAlertas() {
-    var lineas = [];
+    var lineas = [];   // [etiqueta, color, texto]
 
     Object.keys(posiciones).forEach(function (nombre) {
       var p = posiciones[nombre], a = p.datos || {};
       if (p.minutos > SIN_SENAL_MIN) {
-        lineas.push("📡 " + nombre + ": sin señal hace " + Math.round(p.minutos) + " min");
+        lineas.push(["SIN SEÑAL", "#667085", nombre + ": sin señal hace " + Math.round(p.minutos) + " min"]);
         return; // sin señal, lo demás ya no es confiable
       }
       if (typeof a.bateria === "number" && a.bateria <= BATERIA_MIN) {
-        lineas.push("🔋 " + nombre + ": batería al " + a.bateria + "%");
+        lineas.push(["BATERÍA", COL_WARN, nombre + ": batería al " + a.bateria + "%"]);
       }
       if (a.quieto_desde) {
         var q = (Date.now() - a.quieto_desde) / 60000;
-        if (q >= QUIETO_MIN) { lineas.push("⏸ " + nombre + ": detenido hace " + Math.round(q) + " min"); }
+        if (q >= QUIETO_MIN) { lineas.push(["DETENIDO", COL_WARN, nombre + ": detenido hace " + Math.round(q) + " min"]); }
       }
     });
 
@@ -1405,33 +1467,38 @@
         if (ev && ev.est === "vencida") { venc++; }
         else if (ev && ev.est === "por") { por++; }
       });
-      if (venc) { lineas.push("⛔ " + r.nombre + ": " + venc + " cliente(s) con horario vencido sin entregar"); }
-      if (por) { lineas.push("⏰ " + r.nombre + ": " + por + " cliente(s) vencen en menos de 1 h"); }
-      if (excede(r)) { lineas.push("⚠ " + r.nombre + ": pasa la capacidad (" + formatoPeso(pesoRuta(r)) + " kg)"); }
+      if (venc) { lineas.push(["VENCIDO", COL_BAD, r.nombre + ": " + venc + " cliente(s) con horario vencido sin entregar"]); }
+      if (por) { lineas.push(["POR VENCER", COL_WARN, r.nombre + ": " + por + " cliente(s) vencen en menos de 1 h"]); }
+      if (excede(r)) { lineas.push(["CAPACIDAD", COL_BAD, r.nombre + ": pasa la capacidad (" + formatoPeso(pesoRuta(r)) + " kg)"]); }
     });
 
     if (lineas.length === 0) { panelAlertas.style.display = "none"; return; }
     panelAlertas.style.display = "block";
     panelAlertas.innerHTML = "";
     var cab = document.createElement("div");
-    cab.style.cssText = "padding:6px 10px;background:#d93025;color:#fff;font-weight:bold;cursor:pointer;";
-    cab.textContent = "⚠ " + lineas.length + " alerta(s) " + (alertasPlegado ? "▸" : "▾");
+    cab.className = "flotCab";
+    cab.style.background = COL_BAD;
+    cab.textContent = lineas.length + (lineas.length === 1 ? " alerta activa " : " alertas activas ") + (alertasPlegado ? "▸" : "▾");
     cab.onclick = function () { alertasPlegado = !alertasPlegado; revisarAlertas(); };
     panelAlertas.appendChild(cab);
     if (alertasPlegado) { return; }
     lineas.forEach(function (l) {
       var d = document.createElement("div");
-      d.style.cssText = "padding:5px 10px;border-top:1px solid #eee;";
-      d.textContent = l;
+      d.className = "alertaFila";
+      var tg = document.createElement("span");
+      tg.className = "tag";
+      tg.style.cssText = "background:" + l[1] + ";margin-left:0;margin-right:6px;";
+      tg.textContent = l[0];
+      d.appendChild(tg);
+      d.appendChild(document.createTextNode(l[2]));
       panelAlertas.appendChild(d);
     });
   }
 
   // ---- Ranking: qué auxiliar llega primero a un cliente ----
   var panelRank = document.createElement("div");
-  panelRank.style.cssText = "position:fixed;bottom:110px;right:10px;z-index:1100;width:260px;max-height:45vh;overflow:auto;" +
-    "background:#fff;border:1px solid #1a73e8;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);" +
-    "font:13px Arial,sans-serif;display:none;";
+  panelRank.className = "flotante";
+  panelRank.style.cssText = "bottom:110px;right:10px;width:270px;max-height:45vh;border-color:#c5d3e6;";
   document.body.appendChild(panelRank);
 
   var rankPlegado = true;   // empieza cerrado; el título ya muestra quién llega primero
@@ -1444,14 +1511,15 @@
     panelRank.style.display = "block";
 
     var cab = document.createElement("div");
-    cab.style.cssText = "padding:7px 10px;background:#1a73e8;color:#fff;font-weight:bold;display:flex;gap:8px;align-items:center;cursor:pointer;";
+    cab.className = "flotCab";
+    cab.style.background = "#173558";
     var tit = document.createElement("span");
     tit.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
     var mejor = rankDatos.filas && rankDatos.filas[0];
     if (rankPlegado) {
       tit.textContent = mejor
-        ? "🚚 " + mejor.nombre + (mejor.min === null ? " · sin ruta" : " · ≈ " + mejor.min + " min")
-        : "🚚 Llega primero";
+        ? "Llega primero: " + mejor.nombre + (mejor.min === null ? " · sin ruta" : " · ≈ " + mejor.min + " min")
+        : "Llega primero";
     } else {
       tit.textContent = "Llega primero a: " + (rankDatos.cliente || "el punto marcado");
     }
@@ -1468,23 +1536,23 @@
     if (rankPlegado) { return; }
 
     var cuerpo = document.createElement("div");
-    cuerpo.style.padding = "6px 10px";
+    cuerpo.style.padding = "6px 12px 8px 12px";
     if (!rankDatos.filas) {
       cuerpo.textContent = rankDatos.mensaje || "Calculando...";
     } else {
       rankDatos.filas.forEach(function (f, i) {
         var fila = document.createElement("div");
-        fila.style.cssText = "padding:4px 0;border-bottom:1px solid #eee;display:flex;align-items:center;gap:6px;" + (f.viejo ? "color:#888;" : "");
+        fila.style.cssText = "padding:6px 0;border-bottom:1px solid #e3e8ef;display:flex;align-items:center;gap:6px;" + (f.viejo ? "color:#8a94a3;" : "");
         var tx = document.createElement("span");
         tx.style.cssText = "flex:1;min-width:0;";
         tx.textContent = (i + 1) + ". " + f.nombre + " — " +
           (f.min === null ? "sin ruta" : "≈ " + f.min + " min · " + f.km + " km") +
           (f.viejo ? "  (sin señal hace " + f.edad + " min)" : "");
-        if (i === 0 && !f.viejo) { tx.style.fontWeight = "bold"; }
+        if (i === 0 && !f.viejo) { tx.style.fontWeight = "600"; }
         var bg = document.createElement("button");
-        bg.textContent = "🧭";
+        bg.className = "btnMini";
+        bg.textContent = "Maps";
         bg.title = "Ver en Google Maps con tráfico desde " + f.nombre;
-        bg.style.cssText = "flex:none;border:1px solid #bbb;border-radius:6px;background:#fff;padding:4px 7px;font-size:14px;cursor:pointer;";
         bg.onclick = function () {
           var pa = posiciones[f.nombre];
           if (!pa || !rankDatos || !rankDatos.ll) { return; }
@@ -1495,8 +1563,8 @@
         cuerpo.appendChild(fila);
       });
       var nota = document.createElement("div");
-      nota.style.cssText = "font-size:11px;color:#777;padding-top:5px;";
-      nota.textContent = "🧭 abre Google Maps con el tráfico real desde ese auxiliar.";
+      nota.style.cssText = "font-size:11px;color:#667085;padding-top:6px;";
+      nota.textContent = "El botón Maps abre Google Maps con el tráfico real desde ese auxiliar.";
       cuerpo.appendChild(nota);
     }
     panelRank.appendChild(cuerpo);
@@ -1553,9 +1621,10 @@
   // ---------- Lista de rutas desplegable (barra lateral) ----------
   function bloqueRuta(r) {
     var bloque = document.createElement("div");
+    bloque.className = "rutaBloque" + (r.abierta ? " abierta" : "");
 
     var fila = document.createElement("div");
-    fila.className = "fila";
+    fila.className = "rutaCab";
 
     var flecha = document.createElement("span");
     flecha.className = "flecha";
@@ -1572,34 +1641,31 @@
 
     var pin = document.createElement("span");
     pin.className = "pinmini";
-    pin.innerHTML = svgPin(r.color, 18, 24);
+    pin.innerHTML = svgPin(r.color, 16, 22);
 
-    var nom = document.createElement("span");
-    nom.className = "nom";
-    nom.style.fontWeight = "normal";
-    nom.textContent = r.nombre;
+    var tit = document.createElement("div");
+    tit.className = "rutaTit";
+    tit.textContent = r.nombre;
 
-    var cant = document.createElement("span");
-    cant.className = "cant";
+    var cant = document.createElement("div");
+    cant.className = "rutaMeta" + (excede(r) ? " exc" : "");
     cant.textContent = textoCantidadRuta(r);
-    cant.style.cssText = "display:block;margin:0;font-size:12px;color:#777;";
-    if (excede(r)) { cant.style.color = "#d93025"; cant.style.fontWeight = "bold"; }
     var pct = r.items.length ? Math.round(hechasRuta(r) * 100 / r.items.length) : 0;
     var barraAv = document.createElement("div");
-    barraAv.style.cssText = "height:4px;border-radius:2px;background:#e0e0e0;margin-top:4px;overflow:hidden;";
+    barraAv.className = "barraAv";
     var rell = document.createElement("div");
-    rell.style.cssText = "height:100%;background:#188038;width:" + pct + "%;";
+    rell.style.width = pct + "%";
     barraAv.appendChild(rell);
+
+    var colTxt = document.createElement("div");
+    colTxt.style.cssText = "flex:1;min-width:0;";
+    colTxt.appendChild(tit);
+    colTxt.appendChild(cant);
+    colTxt.appendChild(barraAv);
 
     fila.appendChild(flecha);
     fila.appendChild(caja);
     fila.appendChild(pin);
-    var colTxt = document.createElement("div");
-    colTxt.style.cssText = "flex:1;min-width:0;";
-    nom.style.whiteSpace = "nowrap";
-    colTxt.appendChild(nom);
-    colTxt.appendChild(cant);
-    colTxt.appendChild(barraAv);
     fila.appendChild(colTxt);
 
     fila.onclick = function () {
@@ -1628,13 +1694,13 @@
         o.textContent = texto;
         selVeh.appendChild(o);
       };
-      opcion("", "— Sin placa asignada —");
+      opcion("", "Sin placa asignada");
       var placas = Object.keys(flota).sort();
       if (placaAct && placas.indexOf(placaAct) < 0) { placas.push(placaAct); }
       placas.forEach(function (pl) {
         opcion(pl, formatPlaca(pl) + (flota[pl] ? "  ·  " + formatoPeso(flota[pl]) + " kg" : ""));
       });
-      opcion("__flota", placas.length ? "＋ Agregar / editar placas…" : "＋ Registrar placas (flota)…");
+      opcion("__flota", placas.length ? "Agregar / editar placas..." : "Registrar placas (flota)...");
       selVeh.value = placaAct;
       selVeh.onchange = function () {
         if (selVeh.value === "__flota") { selVeh.value = placaAct; abrirFlota(); return; }
@@ -1646,39 +1712,37 @@
       if (excede(r)) {
         var avisoCap = document.createElement("div");
         avisoCap.className = "avisoCap";
-        avisoCap.textContent = "⚠ El peso de la ruta (" + formatoPeso(pesoRuta(r)) + " kg) supera la capacidad (" + formatoPeso(capacidadDe(r)) + " kg).";
+        avisoCap.textContent = "El peso de la ruta (" + formatoPeso(pesoRuta(r)) + " kg) supera la capacidad (" + formatoPeso(capacidadDe(r)) + " kg).";
         acciones.appendChild(avisoCap);
       }
 
       var filaBtn = document.createElement("div");
       filaBtn.className = "filaBtnRuta";
       var bAbrir = document.createElement("button");
-      bAbrir.className = "btnRuta";
-      bAbrir.textContent = r.parte ? "🧭 Siguiente tramo" : "🧭 Ruta completa";
+      bAbrir.className = "btn btn-primary";
+      bAbrir.textContent = r.parte ? "Siguiente tramo" : "Ruta completa";
       bAbrir.onclick = function () {
         var tramos = tramosDeRuta(r);
         var k = r.parte || 0;
         window.open(urlTramo(tramos, k), "_blank");
         r.parte = (k + 1 < tramos.length) ? k + 1 : 0;
-        if (r.parte) { bAbrir.textContent = "🧭 Siguiente tramo (" + (r.parte + 1) + "/" + tramos.length + ")"; }
-        else { bAbrir.textContent = "🧭 Ruta completa"; }
+        if (r.parte) { bAbrir.textContent = "Siguiente tramo (" + (r.parte + 1) + "/" + tramos.length + ")"; }
+        else { bAbrir.textContent = "Ruta completa"; }
       };
       filaBtn.appendChild(bAbrir);
 
-      // Botón redondo para copiar el enlace que se le manda al conductor
-      var cajaLink = document.createElement("div");
-      cajaLink.className = "cajaLink";
+      // Copia el enlace que se le manda al conductor
       var bLink = document.createElement("button");
-      bLink.className = "btnLink";
+      bLink.className = "btn btn-sec";
       bLink.title = "Copiar enlace de la ruta para el conductor";
-      bLink.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-      var etLink = document.createElement("div");
-      etLink.className = "etLink";
+      bLink.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+      var etLink = document.createElement("span");
       etLink.textContent = "Copiar enlace";
+      bLink.appendChild(etLink);
       bLink.onclick = function () {
         crearEnlaceRuta(r).then(function (url) {
           var listo = function () {
-            etLink.textContent = "¡Copiado!";
+            etLink.textContent = "Copiado";
             setTimeout(function () { etLink.textContent = "Copiar enlace"; }, 2000);
           };
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1688,35 +1752,43 @@
           }
         });
       };
-      cajaLink.appendChild(bLink);
-      cajaLink.appendChild(etLink);
-      filaBtn.appendChild(cajaLink);
+      filaBtn.appendChild(bLink);
       acciones.appendChild(filaBtn);
       bloque.appendChild(acciones);
 
+      var listaCl = document.createElement("div");
+      listaCl.className = "listaClientes";
       r.items.forEach(function (it) {
         var cf = document.createElement("div");
-        cf.className = "fila cliente";
+        cf.className = "cliente";
         var punto = document.createElement("span");
         punto.className = "minipto";
         punto.style.background = r.color;
         var n = document.createElement("span");
         n.className = "nom";
         var mc = marcaCliente(r, it);
-        n.textContent = mc.icono + it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
-        if (mc.color) { n.style.color = mc.color; }
+        n.textContent = it.nombre + (it.guias > 1 ? " (" + it.guias + " guías)" : "");
         var estC = estadoDe(r, it);
-        n.title = n.textContent + (estC && estC.obs ? " — " + estC.obs : "");
+        n.title = n.textContent + (mc.txt ? " — " + mc.txt : "") + (estC && estC.obs ? ": " + estC.obs : "");
         cf.appendChild(punto);
         cf.appendChild(n);
+        if (mc.txt) {
+          var bd = document.createElement("span");
+          bd.className = "badge";
+          bd.textContent = mc.txt;
+          bd.style.background = mc.color + "1a";
+          bd.style.color = mc.color;
+          cf.appendChild(bd);
+        }
         cf.onclick = function () {
           mapa.setView(it.latlng, Math.max(mapa.getZoom(), 16));
           it.marcador.openPopup();
           ponerCliente(it.latlng, it.nombre);
           if (window.innerWidth < 700) { lateral.classList.add("oculto"); }
         };
-        bloque.appendChild(cf);
+        listaCl.appendChild(cf);
       });
+      bloque.appendChild(listaCl);
     }
     return bloque;
   }
@@ -1736,7 +1808,7 @@
     cajaTodas.checked = rutasInfo.every(function (r) { return r.visible; });
     var txt = document.createElement("span");
     txt.className = "nom";
-    txt.style.fontWeight = "normal";
+    txt.style.fontWeight = "500";
     txt.textContent = "Todas las rutas";
     todas.appendChild(cajaTodas);
     todas.appendChild(txt);
@@ -1873,7 +1945,7 @@
 
     mapa.fitBounds(todos, { padding: [40, 40] });
 
-    resultado.style.color = "#188038";
+    resultado.style.color = COL_OK;
     resultado.textContent = "Clientes cargados: " + registros.length + " paradas (" + totalGuias + " guías) en " + nombresRutas.length + " rutas.";
   }
 
@@ -1884,7 +1956,7 @@
     if (t.charAt(0) === "<") {
       var xml = new DOMParser().parseFromString(t, "text/xml");
       if (xml.getElementsByTagName("parsererror").length > 0) {
-        resultado.style.color = "#d93025";
+        resultado.style.color = COL_BAD;
         resultado.textContent = "No pude leer ese archivo KML (debe ser KML, no KMZ).";
         return false;
       }
@@ -1893,7 +1965,7 @@
       registros = registrosDeCSV(t);
     }
     if (registros.length === 0) {
-      resultado.style.color = "#d93025";
+      resultado.style.color = COL_BAD;
       resultado.textContent = "No encontré clientes. El CSV debe tener las columnas LATITUD y LONGITUD.";
       return false;
     }
@@ -1916,11 +1988,11 @@
           body: JSON.stringify({ texto: lector.result, hora: Date.now() })
         }).then(function (r) {
           if (!r.ok) { throw new Error("no guardó"); }
-          resultado.style.color = "#188038";
-          resultado.textContent = aviso + " ✅ Guardado: ya se verán en todos los dispositivos.";
+          resultado.style.color = COL_OK;
+          resultado.textContent = aviso + " Guardado: ya se verán en todos los dispositivos.";
         }).catch(function () {
-          resultado.style.color = "#d93025";
-          resultado.textContent = aviso + " ⚠️ No se pudo guardar para los demás dispositivos.";
+          resultado.style.color = COL_BAD;
+          resultado.textContent = aviso + " No se pudo guardar para los demás dispositivos.";
         });
       }
     };
@@ -2002,7 +2074,7 @@
           "  |  Actualizado: " + new Date().toLocaleTimeString();
       })
       .catch(function () {
-        barra.textContent = "Sin conexion con la base de datos. Reintentando...";
+        barra.textContent = "Sin conexión con la base de datos. Reintentando...";
       });
   }
 
@@ -2031,8 +2103,6 @@
 
   document.getElementById("lnkFlota").onclick = function (e) { e.preventDefault(); abrirFlota(); };
   document.getElementById("btnExportar").onclick = exportarReporte;
-
-  document.getElementById("btnOlvidar").textContent = "Borrar clientes guardados";
   document.getElementById("btnOlvidar").onclick = abrirBorrado;
 
   function abrirBorrado() {
@@ -2040,13 +2110,14 @@
     Object.keys(entregas || {}).forEach(function (k) { conEstado += Object.keys(entregas[k] || {}).length; });
 
     var velo = document.createElement("div");
-    velo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px;";
+    velo.className = "velo";
     var caja = document.createElement("div");
-    caja.style.cssText = "background:#fff;border-radius:10px;padding:16px;width:100%;max-width:380px;box-sizing:border-box;font:14px Arial,sans-serif;line-height:1.4;max-height:92vh;overflow:auto;";
+    caja.className = "modal";
+    caja.style.maxWidth = "380px";
 
-    var t = document.createElement("div");
-    t.style.cssText = "font-weight:bold;font-size:17px;color:#d93025;margin-bottom:8px;";
-    t.textContent = "⚠️ Borrar clientes guardados";
+    var t = document.createElement("h2");
+    t.className = "peligro";
+    t.textContent = "Borrar clientes guardados";
     var info = document.createElement("div");
     info.style.cssText = "font-size:13px;color:#3c4043;";
     info.innerHTML = "Se borrará en <b>TODOS los dispositivos</b> y no se puede deshacer:" +
@@ -2057,10 +2128,10 @@
       "La lista de flota (placas y capacidades) se conserva.";
 
     var bRep = document.createElement("button");
-    bRep.textContent = rutasInfo.length ? "📊 Descargar el reporte de hoy antes de borrar" : "📊 No hay reporte que descargar";
+    bRep.className = "btn btn-sec";
+    bRep.textContent = rutasInfo.length ? "Descargar el reporte de hoy antes de borrar" : "No hay reporte que descargar";
     bRep.disabled = rutasInfo.length === 0;
-    bRep.style.cssText = "width:100%;margin-top:10px;padding:10px;font-size:14px;font-weight:bold;border-radius:8px;border:1px solid #188038;background:#fff;color:#188038;cursor:pointer;" +
-      (bRep.disabled ? "opacity:.5;cursor:default;" : "");
+    bRep.style.marginTop = "10px";
     bRep.onclick = function () { exportarReporte(); };
 
     var lbl = document.createElement("div");
@@ -2068,25 +2139,23 @@
     lbl.innerHTML = "Para confirmar, escribe <b>BORRAR</b>:";
     var inp = document.createElement("input");
     inp.type = "text"; inp.autocomplete = "off";
-    inp.style.cssText = "width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px;";
+    inp.className = "campo";
+    inp.style.cssText = "margin-top:4px;font-size:16px;";
 
     var msg = document.createElement("div");
-    msg.style.cssText = "font-size:12px;color:#d93025;min-height:16px;margin-top:4px;";
+    msg.className = "modalMsg";
     var fila = document.createElement("div");
-    fila.style.cssText = "display:flex;gap:8px;margin-top:4px;";
+    fila.className = "modalFila";
     var bCan = document.createElement("button");
+    bCan.className = "btn btn-neutral";
     bCan.textContent = "Cancelar";
-    bCan.style.cssText = "flex:1;padding:11px;font-size:15px;border:none;border-radius:8px;background:#e8eaed;color:#202124;cursor:pointer;";
     var bBor = document.createElement("button");
+    bBor.className = "btn btn-danger";
     bBor.textContent = "Borrar todo";
     bBor.disabled = true;
-    bBor.style.cssText = "flex:1;padding:11px;font-size:15px;font-weight:bold;border:none;border-radius:8px;background:#d93025;color:#fff;opacity:.4;cursor:default;";
 
     inp.oninput = function () {
-      var ok = normalizar(inp.value) === "BORRAR";
-      bBor.disabled = !ok;
-      bBor.style.opacity = ok ? "1" : ".4";
-      bBor.style.cursor = ok ? "pointer" : "default";
+      bBor.disabled = normalizar(inp.value) !== "BORRAR";
     };
     bCan.onclick = function () { document.body.removeChild(velo); };
     bBor.onclick = function () {
